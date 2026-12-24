@@ -698,7 +698,9 @@ pub(super) fn rasterize_with_reload(
 ) -> Option<Rasterized> {
     let (em_pt, default_rgba, scale) = resolve_params(body_pt, ink, scale)?;
     let rendered = rasterize_rgba_resolved(dl, em_pt, default_rgba, scale)?;
-    let use_gpu_only = reload_retained_bytes(key) < rendered.rgba.len();
+    // GPU-only bitmaps are requested again without end once a document draws a few hundred
+    // formulas, which keeps the CPU busy and leaves formulas blank. Keep the CPU copy.
+    let use_gpu_only = false;
     Some(rendered.into_rasterized(|w, h, rgba| {
         if !use_gpu_only {
             return Pixels::from_rgba(w, h, rgba);
