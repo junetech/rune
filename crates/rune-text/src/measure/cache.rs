@@ -262,6 +262,7 @@ impl TextSystem {
         self.font_state.script_fallbacks.hash(&mut h);
         self.font_state.family_features_hash.hash(&mut h);
         self.font_state.language.hash(&mut h);
+        self.font_state.whole_hangul_words.hash(&mut h);
         self.font_state.faces_taken.hash(&mut h);
         has_embedded_inter.hash(&mut h);
         allows_system_fonts.hash(&mut h);

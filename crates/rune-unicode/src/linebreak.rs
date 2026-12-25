@@ -2,7 +2,7 @@
 
 use crate::grapheme::{GraphemeBoundaries, grapheme_boundaries};
 use crate::tables::lb::LB_PAIR_TABLE;
-use crate::{GeneralCategory as Gc, LineBreakClass as Lb, lookup};
+use crate::{GeneralCategory as Gc, LineBreakClass as Lb, Script, lookup};
 
 /// CSS Text 3 `line-break` strictness level.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -21,6 +21,10 @@ pub enum LineBreakWordOption {
     Normal,
     BreakAll,
     KeepAll,
+    /// Hangul breaks as class `AL` does, the tailoring that UAX #14 names for Korean text with
+    /// spaces (section 5.1, `H2`; section 6.2, LB27), so a Hangul word stays whole. Chinese and
+    /// Japanese break as in `Normal`.
+    KeepHangul,
 }
 
 /// Configuration for [`line_break_boundaries`].
@@ -42,6 +46,9 @@ struct Tok {
     is_ext_pict_cn: bool,
     is_keep_all: bool,
     is_zwj: bool,
+    /// Hangul and Han letters, told apart only in [`LineBreakWordOption::KeepHangul`].
+    is_hangul: bool,
+    is_han: bool,
 }
 
 #[inline]
@@ -81,17 +88,58 @@ fn resolve_tok(ch: char, opts: LineBreakOptions) -> Tok {
     if opts.word_option == LineBreakWordOption::BreakAll && matches!(lb, Lb::AL | Lb::NU) {
         lb = Lb::ID;
     }
+    let mut is_ea = p.east_asian_width().is_east_asian();
+    let (mut is_hangul, mut is_han) = (false, false);
+    if opts.word_option == LineBreakWordOption::KeepHangul
+        && matches!(lb, Lb::H2 | Lb::H3 | Lb::JL | Lb::JV | Lb::JT | Lb::ID)
+    {
+        match p.script() {
+            // Not `$EastAsian` either: LB19a and LB30 then treat its quotes and brackets as
+            // those of Latin text.
+            Script::Hangul => (lb, is_ea, is_hangul) = (Lb::AL, false, true),
+            Script::Han => is_han = true,
+            _ => {}
+        }
+    }
     Tok {
         ch,
         lb,
-        is_ea: p.east_asian_width().is_east_asian(),
+        is_ea,
         is_pi: gc == Gc::InitialPunctuation,
         is_pf: gc == Gc::FinalPunctuation,
         is_dotted: ch == '\u{25CC}',
         is_ext_pict_cn: p.is_extended_pictographic() && gc == Gc::Unassigned,
         is_keep_all,
         is_zwj: raw == Lb::ZWJ,
+        is_hangul,
+        is_han,
     }
+}
+
+/// Whether [`LineBreakWordOption::KeepHangul`] forbids a break that the rules allow: between
+/// Hangul and Han (`韓國은`), between Hangul and the outside of a bracket (`『한글』은`), and at the
+/// zero-width space that the Markdown parser puts between Hangul and the no-break padding of a
+/// code span. `rest` is the text after `right`.
+#[inline]
+fn keeps_hangul(st: &RuleState, mut right: Tok, rest: &str, opts: LineBreakOptions) -> bool {
+    let left = st.prev;
+    if left.lb == Lb::ZW {
+        // Marks that isolate the span's direction can stand between the two. After a zero-width
+        // space LB9 attaches them to nothing, so the character after them decides.
+        let is_mark = |c: char| matches!(c, '\u{2066}'..='\u{2069}');
+        if is_mark(right.ch)
+            && let Some(next) = rest.chars().find(|&c| !is_mark(c))
+        {
+            right = resolve_tok(next, opts);
+        }
+        return st.prev2.is_some_and(|before| {
+            (before.is_hangul && right.lb == Lb::GL) || (before.lb == Lb::GL && right.is_hangul)
+        });
+    }
+    // LB30 does this for the brackets of Latin text, but not for those of East Asian text.
+    let is = |t: Tok, gc: Gc| lookup(t.ch).general_category() == gc;
+    (left.is_hangul && (right.is_han || is(right, Gc::OpenPunctuation)))
+        || (right.is_hangul && (left.is_han || is(left, Gc::ClosePunctuation)))
 }
 
 /// UAX #14 LB10: treat any remaining (orphan) `CM` or `ZWJ` as plain `AL` (not `$EastAsian`).
@@ -609,6 +657,10 @@ impl Iterator for LineBreakBoundaries<'_> {
                         right.lb,
                         Lb::BK | Lb::CR | Lb::LF | Lb::NL | Lb::SP | Lb::ZW
                     ) {
+                        false
+                    } else if o.word_option == LineBreakWordOption::KeepHangul
+                        && keeps_hangul(state, right, &s[after..], o)
+                    {
                         false
                     } else if state.sp_run == SpRun::Zw {
                         true // LB8: ZW SP* ÷

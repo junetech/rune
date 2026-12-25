@@ -98,6 +98,8 @@ pub struct FontState {
     /// The language text shapes in, and the `set_language` change it follows.
     pub language: Option<Language>,
     pub language_epoch: u64,
+    /// Whether lines keep Hangul words whole (`set_whole_hangul_words`).
+    pub whole_hangul_words: bool,
     /// How many of the faces a web app adds after its first frame it registered (`full_faces`).
     pub faces_taken: usize,
     /// Whether this text system has the bundled cut-Inter fallback faces registered (cleared once
@@ -221,6 +223,7 @@ impl FontState {
             chosen: 0,
             language: None,
             language_epoch: 0,
+            whole_hangul_words: false,
             faces_taken: 0,
             has_embedded_inter: false,
             #[cfg(any(test, feature = "test-hooks"))]

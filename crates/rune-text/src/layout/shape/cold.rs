@@ -353,7 +353,7 @@ impl TextSystem {
             text,
             base,
             analysis_mode,
-            LINE_BREAK_CONFIG,
+            line_break_config(),
             &scratch.no_wrap,
             Some(prepare::TextScanFlags { first_tab: None, ..scan }.analysis_hint().with_compact(inline_boxes.is_empty() && !no_wrap_analysis && (byte_order || base != BaseDirection::Rtl))),
             &mut es.analysis,

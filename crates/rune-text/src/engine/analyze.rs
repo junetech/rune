@@ -32,7 +32,12 @@ pub enum LineBreakStrictness { #[default] Normal, Loose, Strict, Anywhere }
 
 /// CSS `word-break` mode.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum WordBreakMode { #[default] Normal, BreakAll, KeepAll }
+pub enum WordBreakMode { #[default] Normal, BreakAll, KeepAll, KeepHangul }
+
+impl WordBreakMode {
+    /// Whether text without Hangul breaks as in `Normal`, which the ASCII scans assume.
+    const fn is_normal_without_hangul(self) -> bool { matches!(self, Self::Normal | Self::KeepHangul) }
+}
 
 /// Line-breaking configuration for [`Analyzer::analyze`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -238,7 +243,7 @@ impl Analyzer {
         const EXT_PUNCT_VIRTUAL_MASK: u128 = PUNCT_VIRTUAL_MASK & !(((1_u128 << UI_PUNCT_COUNT) - 1) << punct_tok(0));
         let can_fast_wrap = !mode.no_wrap
             && line_break.strictness != LineBreakStrictness::Anywhere
-            && line_break.word_break == WordBreakMode::Normal;
+            && line_break.word_break.is_normal_without_hangul();
         let compact = can_fast_wrap && hint.is_some_and(|h| h.compact) && (mode.byte_order_ltr || base_direction != BaseDirection::Rtl);
         if hint.map_or_else(|| is_plain_ascii_bytes(bytes), |h| h.is_plain_ascii) {
             (out.is_plain_ascii, out.is_plain_ascii_or_ui_punct) = (true, true);
@@ -306,7 +311,7 @@ impl Analyzer {
             self.analyze_no_wrap(win_text, base_direction, mode.byte_order_ltr, None, out);
         } else if win_is_plain_ascii
             && line_break.strictness != LineBreakStrictness::Anywhere
-            && line_break.word_break == WordBreakMode::Normal
+            && line_break.word_break.is_normal_without_hangul()
         {
             self.try_analyze_ascii_fast(win_text, win_offset, base_direction, mode.byte_order_ltr, no_wrap_ranges, true, false, out);
         } else {
@@ -797,6 +802,7 @@ const fn line_break_options(cfg: LineBreakConfig) -> LineBreakOptions {
         word_option: match cfg.word_break {
             WordBreakMode::BreakAll => RuWordOption::BreakAll,
             WordBreakMode::KeepAll => RuWordOption::KeepAll,
+            WordBreakMode::KeepHangul => RuWordOption::KeepHangul,
             WordBreakMode::Normal => RuWordOption::Normal,
         },
         ja_zh: cfg.is_cj,

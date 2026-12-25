@@ -125,6 +125,8 @@ pub fn choose_emoji_family(_family: Option<&str>) {}
 pub fn resolved_family_of(_layout: &TextLayout) -> Option<String> { None }
 pub fn register_lazy_pua_fonts(_fonts: &'static [&'static [u8]]) {}
 pub fn set_language(_tag: Option<&str>) {}
+pub fn set_whole_hangul_words(_whole: bool) {}
+pub fn whole_hangul_words() -> bool { false }
 
 #[derive(Default)]
 pub struct ThreadLanguageGuard;

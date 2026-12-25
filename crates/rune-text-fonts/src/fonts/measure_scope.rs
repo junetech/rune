@@ -316,6 +316,15 @@ pub fn note_emoji_family(emoji_family: Option<&str>) {
     });
 }
 
+/// Called by [`crate::set_whole_hangul_words`]: sizes measured before it no longer hold.
+pub fn note_line_breaks() {
+    with_state(|slot| {
+        if let Some(f) = slot.as_mut() {
+            f.generation += 1;
+        }
+    });
+}
+
 fn apply_script_fallbacks_slot(slot: &mut Option<Fonts>, map: &ScriptFallbackMap) {
     let Some(f) = slot.as_mut() else { return };
     if f.script_fallbacks != *map {

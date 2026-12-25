@@ -86,6 +86,8 @@ pub use crate::fonts::family_features::set_family_features;
 pub use crate::fonts::full_faces;
 pub use crate::fonts::full_faces::add_font;
 pub use crate::fonts::full_faces::add_static_font;
+pub use crate::fonts::hangul_words::set_whole_hangul_words;
+pub use crate::fonts::hangul_words::whole_hangul_words;
 #[doc(hidden)]
 pub use crate::fonts::language::ThreadLanguageGuard;
 pub use crate::fonts::language::set_language;

@@ -188,6 +188,7 @@ pub use fonts::{
     is_keyboard_symbol, is_pictographic, normalize_emoji_family, normalize_family_feature_key,
     normalize_feature_list, parse_script_families, register_lazy_pua_fonts, resolved_family_of,
     set_all_family_features, set_family_features, set_language, set_script_fonts,
+    set_whole_hangul_words, whole_hangul_words,
 };
 pub use hash::{
     HangingIndent, LineLayout, Source as CaseSource, TextCase, byte_ordered, directed, elide_key,

@@ -8,6 +8,7 @@ mod face_weights_tests;
 mod families_tests;
 mod family_features_tests;
 mod full_faces_tests;
+mod hangul_words_tests;
 mod language_tests;
 mod lazy_pua_tests;
 mod on_demand_tests;

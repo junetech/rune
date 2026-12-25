@@ -23,12 +23,19 @@ use super::shape_styles::ShapeScratch;
 use super::span_map::SpanMap;
 use super::{hash, inline_fit, justify, line_break};
 
-/// How strictly Japanese and Chinese lines break, one switch (`Strict` matches JIS X 4051).
-const LINE_BREAK_CONFIG: LineBreakConfig = LineBreakConfig {
-    strictness: LineBreakStrictness::Strict,
-    word_break: crate::engine::WordBreakMode::Normal,
-    is_cj: false,
-};
+/// How strictly Japanese and Chinese lines break, one switch (`Strict` matches JIS X 4051), and
+/// whether Hangul words stay whole ([`crate::set_whole_hangul_words`]).
+fn line_break_config() -> LineBreakConfig {
+    LineBreakConfig {
+        strictness: LineBreakStrictness::Strict,
+        word_break: if crate::fonts::hangul_words::whole_hangul_words() {
+            crate::engine::WordBreakMode::KeepHangul
+        } else {
+            crate::engine::WordBreakMode::Normal
+        },
+        is_cj: false,
+    }
+}
 
 /// Cache key discriminator mixed in when `text-wrap: pretty` is active.
 const PRETTY_KEY_MASK: u64 = 0x7072_6574_7479_0001;

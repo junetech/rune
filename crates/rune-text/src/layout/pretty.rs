@@ -11,7 +11,7 @@ use std::ops::Range;
 
 use rune_core::fx::{FxBuildHasher, FxHashMap};
 use rune_core::rest_hooks::{hash_usable_cap, register_thread_rest_hook, register_thread_trim_hook};
-use rune_unicode::{LineBreakOptions, line_break_boundaries};
+use rune_unicode::{LineBreakOptions, LineBreakWordOption, line_break_boundaries};
 
 use crate::engine::{BreakReason, BrokenParagraph, InlineBoxKind, LineView, PositionedItem};
 
@@ -145,8 +145,13 @@ fn line_breaks_into(
     let start_idx = no_wrap_ranges.partition_point(|&(_, e)| e <= span.start);
     let no_wrap = &no_wrap_ranges[start_idx..];
     let mut cursor = NoWrapCursor::new(no_wrap);
+    let word_option = if crate::fonts::hangul_words::whole_hangul_words() {
+        LineBreakWordOption::KeepHangul
+    } else {
+        LineBreakWordOption::Normal
+    };
     breaks.extend(
-        line_break_boundaries(slice, LineBreakOptions::default())
+        line_break_boundaries(slice, LineBreakOptions { word_option, ..LineBreakOptions::default() })
             .map(|b| span.start + b)
             .filter(|&b| b > span.start && b < span.end && !cursor.contains(b)),
     );

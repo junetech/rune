@@ -306,6 +306,7 @@ impl FontState {
     #[doc(hidden)]
     pub fn sync_external_fonts(&mut self) {
         self.follow_language();
+        self.follow_hangul_words();
         self.follow_script_fonts();
         self.follow_family_features();
     }
@@ -328,6 +329,7 @@ impl FontState {
         // observed, while any concurrent bump after this load stays > `raw` for the next call.
         let raw = GLOBAL_FONT_EPOCH.0.load(Ordering::Acquire);
         self.follow_language();
+        self.follow_hangul_words();
         self.follow_script_fonts();
         self.follow_family_features();
         self.follow_lazy_pua_registration();
@@ -345,6 +347,7 @@ impl FontState {
             return self.full_faces_behind() || self.async_fallbacks_ready();
         }
         CHOSEN.with_borrow(|chosen| chosen.epoch != self.chosen)
+            || self.hangul_words_behind()
             || self.script_fonts_behind()
             || self.family_features_behind()
             || self.full_faces_behind()
@@ -374,6 +377,7 @@ impl FontState {
             }
             c
         });
+        changed |= self.follow_hangul_words();
         changed |= self.follow_script_fonts();
         changed |= self.follow_family_features();
         changed |= self.follow_lazy_pua_registration();

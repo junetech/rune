@@ -30,7 +30,7 @@ use crate::paragraphs::Top2Width;
 use crate::paragraphs::keying::hints::{fx_hash_bytes, lookup_edit_hint};
 use crate::{CodeBlockLayout, Keep, LineHeightMode, TextInput, TextSystem};
 
-use super::{LINE_BREAK_CONFIG, justify, line_break};
+use super::{justify, line_break, line_break_config};
 
 #[path = "incremental_budget.rs"]
 mod budget;
@@ -576,7 +576,7 @@ impl TextSystem {
                 default_style_idx: slot.default_span.default_style_index,
                 base_direction: base,
                 mode: AnalysisMode { byte_order_ltr: byte_order, no_wrap: no_wrap_analysis },
-                line_break: LINE_BREAK_CONFIG,
+                line_break: line_break_config(),
                 whole_text_is_plain_ascii: matched.whole_plain_ascii,
                 has_bidi: matched.has_bidi_now,
                 has_brackets_or_explicit: matched.has_brackets_now,

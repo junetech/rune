@@ -578,7 +578,7 @@ impl TextSystem {
                     text,
                     base,
                     mode,
-                    LINE_BREAK_CONFIG,
+                    line_break_config(),
                     &[],
                     Some(hint),
                     &mut es.analysis,

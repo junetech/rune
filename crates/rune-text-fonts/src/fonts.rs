@@ -27,6 +27,8 @@ pub mod family_features;
 #[doc(hidden)]
 pub mod full_faces;
 #[doc(hidden)]
+pub mod hangul_words;
+#[doc(hidden)]
 pub mod hidden_axes;
 #[doc(hidden)]
 pub mod language;
