@@ -44,7 +44,7 @@ use super::dpi::{handle_dpichanged, handle_getminmaxinfo, handle_nccalcsize, han
 use super::event_loop::{
     DEFERRED_ACTION_MSG_ID, DESTROY_MSG_ID, EXEC_MSG_ID, EventLoopRunnerShared, InternalEvent,
     SET_RETAIN_STATE_ON_SIZE_MSG_ID, TASKBAR_BUTTON_CREATED_MSG_ID, TASKBAR_CREATED_MSG_ID,
-    ThreadExecQueue, USER_EVENT_MSG_ID, drain_exec_queue,
+    ThreadExecQueue, USER_EVENT_MSG_ID, close_app_windows, drain_exec_queue,
 };
 use super::fullscreen::{handle_windowposchanging, set_skip_taskbar};
 use super::hooks::{self, RecurseDepthGuard, WindowHooks};
@@ -766,6 +766,12 @@ pub(crate) unsafe extern "system" fn thread_event_target_callback(
                 }
                 // SAFETY: Win32 requires `DefWindowProcW` to clean up `WM_INPUT`.
                 unsafe { DefWindowProcW(window, msg, wparam, lparam) }
+            }
+            // Handle `WM_CLOSE` here because `DefWindowProcW` destroys the helper.
+            // Other threads use the helper to wake the event loop.
+            WM_CLOSE => {
+                close_app_windows();
+                0
             }
             _ if msg == USER_EVENT_MSG_ID.get() => {
                 userdata.event_loop_runner.send_event(InternalEvent::UserEvent);

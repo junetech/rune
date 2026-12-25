@@ -18,12 +18,12 @@ use rune_win32::Win32::UI::Input::Pointer::{
     POINTER_FLAG_UPDATE, POINTER_FLAGS, POINTER_INFO,
 };
 use rune_win32::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, DispatchMessageW, HTCAPTION, HTRIGHT, IsWindowVisible, MSG, PM_NOREMOVE,
-    PM_REMOVE, PeekMessageW, SC_MAXIMIZE, SC_MINIMIZE, SC_RESTORE, SIZE_MAXHIDE, SIZE_MAXIMIZED,
+    DestroyWindow, DispatchMessageW, HTCAPTION, HTRIGHT, IsWindow, IsWindowVisible, MSG,
+    PM_NOREMOVE, PM_REMOVE, PeekMessageW, SC_MAXIMIZE, SC_MINIMIZE, SC_RESTORE, SIZE_MAXHIDE, SIZE_MAXIMIZED,
     SIZE_MAXSHOW, SIZE_MINIMIZED, SIZE_RESTORED, SW_HIDE, SW_MINIMIZE, SW_SHOWNOACTIVATE,
     SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW,
-    SetWindowPos, ShowWindow, TranslateMessage, WM_CANCELMODE, WM_KILLFOCUS, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCACTIVATE, WM_NCLBUTTONDOWN, WM_PAINT,
+    SetWindowPos, ShowWindow, TranslateMessage, WM_CANCELMODE, WM_CLOSE, WM_KILLFOCUS,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCACTIVATE, WM_NCLBUTTONDOWN, WM_PAINT,
     WM_POINTERCAPTURECHANGED, WM_POINTERUPDATE, WM_SHOWWINDOW, WM_SIZE, WM_SYSCOMMAND,
 };
 use rune_win32::core::BOOL;
@@ -34,8 +34,8 @@ use crate::event::{Touch, TouchPhase, WindowEvent};
 use crate::window::{Fullscreen, ResizeDirection, Theme, WindowAttributes};
 
 use super::event_loop::{
-    EventLoopRunner, InternalEvent, Win32ActiveLoop, close_exec_queue, create_event_target_window,
-    insert_event_target_window_data, new_exec_queue,
+    EventLoopRunner, InternalEvent, USER_EVENT_MSG_ID, Win32ActiveLoop, close_exec_queue,
+    create_event_target_window, insert_event_target_window_data, new_exec_queue,
 };
 use super::pointer::{
     classify_pointer_phase, pointer_frame_handles_originating, split_screen_subpixel,
@@ -696,4 +696,49 @@ fn external_hide_syncs_visibility_and_allows_set_visible_restore() {
 
     // SAFETY: hides the cloaked test window before teardown.
     super::ignore(unsafe { ShowWindow(hwnd, SW_HIDE) });
+}
+
+#[test]
+fn wm_close_on_helper_window_closes_visible_app_windows_and_keeps_helper() {
+    let mut lp = WndProcTestLoop::new();
+    let shown = lp.create_window(WindowAttributes::default());
+    let _hidden = lp.create_window(WindowAttributes::default());
+    cloak_window(shown.hwnd());
+    // SAFETY: This thread owns the cloaked test window for both calls.
+    // A minimized window still has the `WS_VISIBLE` style.
+    unsafe {
+        super::ignore(ShowWindow(shown.hwnd(), SW_SHOWNOACTIVATE));
+        super::ignore(ShowWindow(shown.hwnd(), SW_MINIMIZE));
+    }
+    lp.pump_messages();
+    lp.active.runner_shared.reset_runner();
+
+    let closed = RefCell::new(Vec::new());
+    let wakes = Cell::new(0u32);
+    let _guard = HandlerGuard(&lp.active.runner_shared);
+    // SAFETY: `_guard` clears the handler while both `closed` and `wakes` are still alive.
+    unsafe {
+        lp.active.runner_shared.set_event_handler(|event| match event {
+            InternalEvent::WindowEvent { window_id, event: WindowEvent::CloseRequested } => {
+                closed.borrow_mut().push(window_id);
+            }
+            InternalEvent::UserEvent => wakes.set(wakes.get() + 1),
+            _ => {}
+        });
+    }
+
+    let helper = lp.active.thread_msg_target;
+    // SAFETY: This thread owns the helper window, which is still open.
+    super::ignore(unsafe { SendMessageW(helper, WM_CLOSE, 0, 0) });
+    lp.pump_messages();
+    assert_eq!(
+        *closed.borrow(),
+        [super::hwnd_to_window_id(shown.hwnd())],
+        "expected one close request for the minimized window and none for the hidden window"
+    );
+    // SAFETY: `IsWindow` accepts any handle value.
+    assert!(unsafe { IsWindow(helper) } != 0, "the helper window must remain open after WM_CLOSE");
+    // SAFETY: This thread owns the helper window, and `IsWindow` confirmed it is still open.
+    super::ignore(unsafe { SendMessageW(helper, USER_EVENT_MSG_ID.get(), 0, 0) });
+    assert_eq!(wakes.get(), 1, "the wake-up message must trigger exactly one user event");
 }
