@@ -545,6 +545,8 @@ impl TextSpec {
             secure_revealed,
             secure_concealed,
             no_drag_selection,
+            selection_columns,
+            selection_column,
             lang,
             isolates: _,
         } = cold;
@@ -561,6 +563,8 @@ impl TextSpec {
             secure_revealed: *secure_revealed,
             secure_concealed: *secure_concealed,
             no_drag_selection: *no_drag_selection,
+            selection_columns: selection_columns.clone(),
+            selection_column: *selection_column,
             lang: *lang,
             isolates: None,
         };

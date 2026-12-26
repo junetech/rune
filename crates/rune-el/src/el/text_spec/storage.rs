@@ -51,6 +51,10 @@ use super::{LineFill, TextShadow, TextSpec, TextStroke};
     /// Preserves [`El::drag_selection`](crate::El::drag_selection)`(false)` when a read-only
     /// selectable `text_input` is demoted to a selectable [`TextSpec`] leaf.
     #[doc(hidden)] pub no_drag_selection: bool,
+    /// Interleaved columns share a switch. None for the column means shared text
+    /// (a unified diff's context), which starts a selection on the default side.
+    #[doc(hidden)] pub selection_columns: Option<std::rc::Rc<std::cell::Cell<bool>>>,
+    #[doc(hidden)] pub selection_column: Option<bool>,
     /// Resolved non-secure content language stamped during flatten (`El::lang`).
     #[doc(hidden)] pub lang: Option<crate::text::Language>,
     /// Pending authored bidi isolates (`El::isolate`), boxed out-of-line so `TextCold` stays
@@ -172,6 +176,8 @@ impl Clone for TextCold {
             secure_revealed: self.secure_revealed,
             secure_concealed: self.secure_concealed,
             no_drag_selection: self.no_drag_selection,
+            selection_columns: self.selection_columns.clone(),
+            selection_column: self.selection_column,
             lang: self.lang,
             isolates: self.isolates.clone(),
         }
@@ -255,6 +261,15 @@ impl Clone for TextExtra {
 }
 
 impl TextCold {
+    /// Both columns accept a press, but only the pressed column participates in the group.
+    #[inline]
+    #[doc(hidden)] pub fn in_selection_column(&self) -> bool {
+        match (&self.selection_columns, self.selection_column) {
+            (Some(active), Some(column)) => active.get() == column,
+            _ => true,
+        }
+    }
+
     /// Whether any per-source-line layout override has a negative horizontal offset (outdent).
     #[inline]
     #[doc(hidden)] pub fn has_negative_line_layout(&self) -> bool {
@@ -297,6 +312,8 @@ impl Empty for TextCold {
         secure_revealed: false,
         secure_concealed: false,
         no_drag_selection: false,
+        selection_columns: None,
+        selection_column: None,
         lang: None,
         isolates: None,
     };

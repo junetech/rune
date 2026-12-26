@@ -1,0 +1,1 @@
+- `DiffView` keeps selected text when the pointer moves over the opposite side. A new drag there selects text on that side immediately.

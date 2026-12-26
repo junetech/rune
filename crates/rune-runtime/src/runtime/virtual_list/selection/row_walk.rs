@@ -248,7 +248,7 @@ fn walk_row_el<'a>(
         let demoted = el.cold.input.as_deref().filter(|inp| {
             crate::runtime::flatten::demote_input::should_demote_input(inp, t, in_secure)
         });
-        let eligible = demoted.is_some() || (el.cold.input.is_none() && t.selectable && !t.redacted);
+        let eligible = demoted.is_some() || (el.cold.input.is_none() && t.selectable && !t.redacted && t.cold.in_selection_column());
         if eligible {
             let mut spec = TextSpec::clone(t);
             if let Some(inp) = demoted {

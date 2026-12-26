@@ -383,47 +383,102 @@ fn hidden_plus_omits_label_while_staying_clickable_and_cursor_plus_keeps_label()
     assert_eq!(rt.state.comments, vec![LineRange::line(0, LineRef::new(Side::Old, 1))]);
 }
 
+fn selection_view(s: &DiffState, _: &mut Cx<DiffState>) -> El {
+    let diff = DiffView::new(|s: &DiffState| s, |s: &mut DiffState| s);
+    col().w_full().h_full().child(diff.build(s, &Kit::neutral(true)))
+}
+
+fn selection_runtime(mode: DiffMode) -> Runtime<DiffState> {
+    let file = FileDiff::from_texts("a.txt", "before\nremoved\nafter\n", "before\ninserted\nafter\n");
+    let mut diff = DiffState::new(vec![file]);
+    diff.set_mode(mode);
+    let mut rt = Runtime::new(diff, selection_view, (800.0, 400.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    settle(&mut rt);
+    rt
+}
+
+fn code_start(rt: &Runtime<DiffState>, cell: &str) -> (f32, f32) {
+    let [x, y, _, h] = find_el(rt, &format!("{cell}/code/text")).rect;
+    (x + 1.0, y + h / 2.0)
+}
+
+fn select_code(rt: &mut Runtime<DiffState>, from: (f32, f32), to: (f32, f32)) {
+    rt.pointer_down(from.0, from.1);
+    rt.pointer_move(to.0 + 88.0, to.1);
+    rt.pointer_up(to.0 + 88.0, to.1);
+    settle(rt);
+}
+
+fn check_diff_hover(mode: DiffMode, first: &str, second: &str) {
+    let mut rt = selection_runtime(mode);
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    let point = |line| {
+        let [x, y, _, h] = rt.elements().into_iter().find(|e| e.text.as_deref() == Some(line)).unwrap().rect;
+        (x + 1.0, y + h / 2.0)
+    };
+    let (a, b) = (point(first), point(second));
+    rt.pointer_move(a.0, a.1);
+    settle(&mut rt);
+    select_code(&mut rt, a, a);
+    assert_eq!(rt.selected_text().as_deref(), Some(first), "initial drag");
+
+    rt.pointer_move(b.0, b.1);
+    settle(&mut rt);
+    assert_eq!(rt.selected_text().as_deref(), Some(first), "after hovering over {second}");
+    rt.key(rune::KeyEvent { key: rune::Key::Command('c'), mods: rune::Mods { cmd: true, ..Default::default() } });
+    settle(&mut rt);
+    assert_eq!(clipboard.text().as_deref().map(String::as_str), Some(first));
+
+    // The very next drag must work without clicking first to clear the old selection.
+    select_code(&mut rt, b, b);
+    assert_eq!(rt.selected_text().as_deref(), Some(second));
+}
+
 #[test]
-fn split_hover_tracking_distinguishes_sides_and_rows_with_compact_keys() {
-    let old = "o1\no2\no3\no4\no5\no6\n";
-    let new = "n1\nn2\nn3\nn4\nn5\nn6\n";
-    let mut st = DiffState::new(vec![FileDiff::from_texts("a.rs", old, new)]);
-    st.set_mode(DiffMode::Split);
-    assert_eq!(st.keys.len(), 7);
-    let [_, k1, k2, k3, k4, k5, k6] = [
-        st.keys[0], st.keys[1], st.keys[2], st.keys[3], st.keys[4], st.keys[5], st.keys[6],
-    ];
+fn diff_hover_preserves_unified_selection() {
+    check_diff_hover(DiffMode::Unified, "inserted", "removed");
+    check_diff_hover(DiffMode::Unified, "removed", "inserted");
+}
 
-    assert!(st.hover_text(Side::Old, k1, true));
-    assert!(!st.hover_text(Side::Old, k1, true));
-    assert_eq!(st.copy_side(), Side::Old);
+#[test]
+fn diff_hover_preserves_split_selection() {
+    check_diff_hover(DiffMode::Split, "inserted", "removed");
+    check_diff_hover(DiffMode::Split, "removed", "inserted");
+}
 
-    // Entering the right half of the same split row keeps Side::Old, and leaving only the right
-    // half must leave (Side::Old, k1) tracked.
-    assert!(!st.hover_text(Side::New, k1, true));
-    assert_eq!(st.copy_side(), Side::Old);
-    assert!(!st.hover_text(Side::New, k1, false));
-    assert!(!st.hover_text(Side::New, k2, true));
-    assert_eq!(st.copy_side(), Side::Old);
-
-    // Once (Side::Old, k1) leaves, entering a Side::New cell switches copy_side to Side::New.
-    assert!(!st.hover_text(Side::Old, k1, false));
-    assert!(st.hover_text(Side::New, k2, true));
-    assert_eq!(st.copy_side(), Side::New);
-    assert!(!st.hover_text(Side::New, k2, false));
-
-    // Spill past SmallVec's 4 inline slots and verify every entered key remains tracked.
-    assert!(st.hover_text(Side::Old, k1, true));
-    for k in [k2, k3, k4, k5] {
-        assert!(!st.hover_text(Side::Old, k, true));
+#[test]
+fn diff_hover_keeps_multiline_selection_on_the_pressed_side() {
+    let mut rt = selection_runtime(DiffMode::Split);
+    for (side, other, expected) in [("old", "new", "before\nremoved\nafter"), ("new", "old", "before\ninserted\nafter")] {
+        let from = code_start(&rt, &format!("df0.c1/{side}"));
+        let to = code_start(&rt, &format!("df0.c3/{side}"));
+        let opposite = code_start(&rt, &format!("df0.c1/{other}"));
+        // Even when the entire drag arrives before the next frame.
+        select_code(&mut rt, from, to);
+        assert_eq!(rt.selected_text().as_deref(), Some(expected));
+        rt.pointer_move(opposite.0, opposite.1);
+        settle(&mut rt);
+        assert_eq!(rt.selected_text().as_deref(), Some(expected));
     }
-    assert!(!st.hover_text(Side::New, k6, true));
-    for k in [k1, k2, k3, k4] {
-        assert!(!st.hover_text(Side::Old, k, false));
+}
+
+#[test]
+fn select_all_in_a_split_diff_copies_only_the_pressed_column_including_unmounted_rows() {
+    let lines = |prefix: &str| (0..150).map(|i| format!("{prefix} {i}\n")).collect::<String>();
+    let (old, new) = (lines("removed"), lines("inserted"));
+    let mut diff = DiffState::new(vec![FileDiff::from_texts("a.txt", &old, &new)]);
+    diff.set_mode(DiffMode::Split);
+    let mut rt = Runtime::new(diff, selection_view, (800.0, 300.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    settle(&mut rt);
+    assert!(rt.elements().iter().all(|e| e.text.as_deref() != Some("removed 149")));
+    for (column, expected) in [("old", old), ("new", new)] {
+        let at = code_start(&rt, &format!("df0.o1/{column}"));
+        select_code(&mut rt, at, at);
+        rt.key(rune::KeyEvent { key: rune::Key::Command('a'), mods: rune::Mods { cmd: true, ..Default::default() } });
+        settle(&mut rt);
+        assert_eq!(rt.selected_text().as_deref(), Some(expected.trim_end()));
     }
-    assert!(!st.hover_text(Side::New, k6, true));
-    assert_eq!(st.copy_side(), Side::Old);
-    assert!(!st.hover_text(Side::Old, k5, false));
-    assert!(st.hover_text(Side::New, k6, true));
-    assert_eq!(st.copy_side(), Side::New);
 }
