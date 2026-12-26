@@ -1,0 +1,1 @@
+- Fix a debug assertion and incorrect paint cache keys when reordering virtual lists changes their tree order but preserves their slots.

@@ -639,6 +639,8 @@ use super::topo::FIT_MASK;
         k.virtual_list_nodes.clear();
         k.prev_any_screen_box = false;
         for i in crate::runtime::paint::helpers::iter_all_slots(tree) { update_node(k, i); }
+        // The tree walk follows sibling order, but clamp_u32 advances in slot order.
+        k.virtual_list_nodes.sort_unstable();
     }
     k.subtree_unfit.clear();
     let mut rev = crate::runtime::paint::helpers::RevAllSlots::new(tree);

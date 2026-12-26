@@ -933,3 +933,55 @@ fn rest_and_trim_after_parking_memo_then_same_topo_commits_stay_in_sync() {
         }
     }
 }
+
+#[cfg(feature = "virtual-list")]
+#[test]
+fn reordered_virtual_lists_keep_their_own_keys() {
+    use crate::{GrowthSpec, ScrollSpec, row};
+
+    fn pane(name: &'static str) -> El {
+        let list = col()
+            .key("rows")
+            .w_full()
+            .growth(GrowthSpec::default())
+            .virtual_rows(
+                100,
+                20.0,
+                |_: &bool, i| format!("r{i}").into(),
+                |_: &bool, _| el().w_full().h(20.0),
+            );
+        col().key(name).w(300.0).h(300.0).scroll(ScrollSpec::default()).child(list)
+    }
+
+    fn view(flip: &bool, _: &mut Cx<bool>) -> El {
+        let (a, b) = if *flip { ("b", "a") } else { ("a", "b") };
+        row().child(pane(a)).child(pane(b))
+    }
+
+    let mut rt = Runtime::new(false, view, (640.0, 320.0), Env::new(true, 1.0));
+    for _ in 0..4 {
+        rt.frame(0.1);
+    }
+    // Swapping the keyed panes puts the higher slot first in tree order.
+    rt.update(|flip, _| *flip = true);
+    for _ in 0..4 {
+        rt.frame(0.1);
+    }
+    rt.wheel(100.0, 100.0, -300.0);
+    let mut checked = false;
+    for _ in 0..4 {
+        rt.frame(0.1);
+        let core = rt.core();
+        let keep = core.paint.keep.or_init();
+        if keep.on && keep.last_clean_span_fast {
+            let slots: Vec<_> = core.tree.walk_present().filter(|&i| core.tree.node(i).virtual_list()).collect();
+            assert_eq!(slots.len(), 2);
+            assert!(slots[0] > slots[1], "{slots:?}");
+            for i in slots {
+                assert_eq!(keep.recs[i].own, super::own_key(core, i), "slot {i}");
+            }
+            checked = true;
+        }
+    }
+    assert!(checked, "expected a clean-span repaint");
+}
