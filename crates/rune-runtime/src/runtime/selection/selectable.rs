@@ -222,6 +222,9 @@ impl RuntimeCore {
 
     /// The selection group node `i` is in: its nearest `El::selection_group` ancestor.
     #[doc(hidden)] pub fn group_of(&self, i: usize) -> Option<usize> {
+        if self.tree.node(i).text().is_some_and(|t| !t.cold.in_selection_column()) {
+            return None;
+        }
         std::iter::successors(self.tree.node(i).parent(), |&p| self.tree.node(p).parent()).find(|&p| self.tree.node(p).selection_group())
     }
 

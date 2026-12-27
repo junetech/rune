@@ -7,7 +7,6 @@ use std::hash::BuildHasherDefault;
 use std::ops::{Index, IndexMut, Range};
 use std::rc::Rc;
 
-use super::copy::CopySide;
 use super::edit::Editing;
 use super::{DiffMode, FileDiff, Hunk, LineRef, Side};
 use crate::line_selection::{LinePoint, LineSelection, Lines};
@@ -196,7 +195,8 @@ pub struct DiffState {
     cursor_side: Side,
     cursor_before_drag: Option<DiffLine>,
     has_annotation: std::cell::Cell<bool>,
-    copy: CopySide,
+    /// Shared by mounted and virtual code cells. Only a press can switch columns.
+    pub(super) copy_old: Rc<std::cell::Cell<bool>>,
     highlighter: Highlighter,
     highlight_provider: Option<Rc<dyn DiffHighlightProvider>>,
     chunks: RefCell<ChunkCache>,
@@ -267,7 +267,7 @@ impl DiffState {
             cursor_side: Side::New,
             cursor_before_drag: None,
             has_annotation: std::cell::Cell::new(false),
-            copy: CopySide::default(),
+            copy_old: Rc::default(),
             highlighter: Highlighter::builtin(),
             highlight_provider: None,
             chunks: RefCell::new(ChunkCache::default()),

@@ -665,9 +665,7 @@ fn focused_annotation_input_keeps_navigation_and_escape_keys() {
     assert_eq!(rt.state.diff.selection(), None);
 }
 
-/// The code cells' hover handler calls `Tx::live_only` when the copy side stays: debug builds
-/// check those events a quarter second after the last commit, and the rows' hover paint must
-/// not read as a view change.
+/// Moving between code cells only changes hover paint, even across the two sides.
 #[test]
 fn hovering_lines_at_rest_builds_nothing_new() {
     for mode in [DiffMode::Unified, DiffMode::Split] {
@@ -677,13 +675,13 @@ fn hovering_lines_at_rest_builds_nothing_new() {
         let mut rt = runtime(d, (900.0, 1200.0));
         let cells: Vec<[f32; 4]> = rt.elements().into_iter().filter(|e| e.path.ends_with("/code") && !e.exiting).map(|e| e.rect).collect();
         assert!(cells.len() > 30, "{mode:?}: {} code cells", cells.len());
-        let checks = rt.live_only_events();
+        let before = rt.core().commit_generation();
         for (i, r) in cells.iter().enumerate() {
             if i % 2 == 0 { rt.frame(0.3); }
             rt.pointer_move(r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
             tick(&mut rt);
         }
-        assert!(rt.live_only_events() > checks, "{mode:?}: some moves skipped the view");
+        assert_eq!(rt.core().commit_generation(), before, "{mode:?}: hover rebuilt the view");
         assert!(rt.live_only_warnings().is_empty(), "{mode:?}: {:#?}", rt.live_only_warnings());
     }
 }

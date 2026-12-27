@@ -39,6 +39,8 @@ pub(crate) struct GroupBandCache {
 }
 
 impl GroupBandCache {
+    pub(crate) fn invalidate(&mut self) { self.stamp = None; }
+
     /// Clears cached `selection_group` hit-band tables and releases their heap capacity.
     #[inline]
     pub(crate) fn rest(&mut self) {
@@ -134,7 +136,9 @@ impl RuntimeCore {
                 continue;
             }
             let is_group = node.selection_group();
-            if self.is_selectable(j) && (!has_modal || self.selection_allowed(j)) {
+            if self.is_selectable(j) && node.text().is_some_and(|t| t.cold.in_selection_column())
+                && (!has_modal || self.selection_allowed(j))
+            {
                 visit(j);
             }
             if is_group {

@@ -7,7 +7,6 @@
 //! [`DiffState`] of the files in its state and draws it with [`DiffView`]. A source-backed file
 //! diffed from its texts can be edited right in the diff ([`DiffState::start_edit`]).
 
-mod copy;
 mod edit;
 mod state;
 mod view;
