@@ -717,8 +717,8 @@ pub(super) fn rasterize_bytes_for_key(dl: &DisplayList<'_>, key: &super::MathKey
     Some((rendered.px_w, rendered.px_h, rendered.rgba))
 }
 
-/// Rasterises a validated `DisplayList` into CPU-backed straight-alpha RGBA `Pixels` for tests.
-#[cfg(all(test, not(all(target_arch = "wasm32", target_os = "unknown"))))]
+/// Rasterises a validated display list into CPU-backed straight-alpha RGBA pixels.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 pub(super) fn rasterize(dl: &DisplayList<'_>, body_pt: f32, ink: Color, scale: f32) -> Option<Rasterized> {
     let (em_pt, default_rgba, scale) = resolve_params(body_pt, ink, scale)?;
     Some(rasterize_rgba_resolved(dl, em_pt, default_rgba, scale)?.into_rasterized(Pixels::from_rgba))
