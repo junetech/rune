@@ -225,7 +225,15 @@ impl Sandbox {
     }
 
     pub(super) fn render_one(&mut self, key: &MathKey, em_pt: f32, ink: Color, scale: f32) -> Option<Rasterized> {
-        self.eval_and_decode(&key.ratex_tex(), |dl| raster::rasterize_with_reload(dl, em_pt, ink, scale, key))
+        self.eval_and_decode(&key.ratex_tex(), |dl| {
+            // With 250 distinct formulas, Windows still requests the visible bitmaps again
+            // at idle after #12393. Keep the pixels for the lifetime of the cache entry.
+            if cfg!(windows) {
+                raster::rasterize(dl, em_pt, ink, scale)
+            } else {
+                raster::rasterize_with_reload(dl, em_pt, ink, scale, key)
+            }
+        })
     }
 
     fn render_reload(&mut self, key: &MathKey) -> Option<(u32, u32, Vec<u8>)> {
