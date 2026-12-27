@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use rune::{Drag, El, GrowthSpec, Icon, ScrollPos, ScrollSpec, TextHighlight, TextStyle, Tx, WordBreak, col, memo, row};
 
-use super::state::{Annotation, CompactDiffKey, DiffState, Expand, LineRange, Row};
+use super::state::{Annotation, DiffState, Expand, LineRange, Row};
 use super::{DiffMode, DiffRowMeta, LineKind, LineRef, Side};
 use crate::{FindHighlightColors, FocusRingMetrics, Kit, ScrollBar, ScrollBarStyle};
 
@@ -77,7 +77,6 @@ trait DiffBind {
     fn bind_list(&self, list: El, count: usize, view: Rc<View>) -> El;
     fn bind_number_drag(&self, el: El, drag: GutterDrag) -> El;
     fn bind_plus(&self, el: El, f: usize, at: LineRef) -> El;
-    fn bind_code_hover(&self, el: El, side: Side, cell: CompactDiffKey) -> El;
     fn bind_code_tap(&self, el: El, f: usize, at: LineRef) -> El;
     fn bind_expand(&self, el: El, f: usize, gap: usize, how: Expand, shift_all: bool) -> El;
     fn bind_expand_both(&self, el: El, f: usize, gap: usize) -> El;
@@ -208,14 +207,6 @@ impl<S: 'static> DiffBind for DiffHandlers<S> {
             let lines = comment_lines(get(s), f, at);
             if let Some(cb) = &cb {
                 cb(s, lines, tx);
-            }
-        })
-    }
-    fn bind_code_hover(&self, el: El, side: Side, cell: CompactDiffKey) -> El {
-        let get = self.get_mut.clone();
-        el.on_hover_change(move |s: &mut S, inside, tx: &mut Tx| {
-            if !get(s).hover_text(side, cell, inside) {
-                tx.live_only();
             }
         })
     }
@@ -651,7 +642,7 @@ impl View {
                 let version = (
                     (self.look.version, st.rev, split_w, self.labels_version, self.a11y_line_labels),
                     (st.row_selected(i, Some(Side::Old)), st.row_selected(i, Some(Side::New)), marked),
-                    (st.row_cursor(i), st.copy_side(), self.comment_sides(st, r)),
+                    (st.row_cursor(i), Rc::as_ptr(&st.copy_old).addr(), self.comment_sides(st, r)),
                     (
                         self.trailing_space_on_double_click,
                         self.touch_select_code,

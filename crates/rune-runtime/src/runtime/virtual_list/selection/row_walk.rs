@@ -331,7 +331,7 @@ fn walk_row_el(
                     crate::runtime::flatten::demote_input::should_demote_input(inp, t, in_secure)
                 });
                 let eligible =
-                    demoted.is_some() || (el.cold.input.is_none() && t.selectable && !t.redacted);
+                    demoted.is_some() || (el.cold.input.is_none() && t.selectable && !t.redacted && t.cold.in_selection_column());
                 if eligible {
                     let mut spec = TextSpec::clone(t);
                     if let Some(inp) = demoted {

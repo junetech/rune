@@ -1,6 +1,6 @@
-//! Line selection, drag tracking, and the side used to copy selected text.
+//! Line selection and drag tracking.
 
-use super::{CompactDiffKey, DiffLine, DiffState, LineRange, LineRef, Side};
+use super::{DiffLine, DiffState, LineRange, LineRef, Side};
 use crate::line_selection::{Column, LineEvent, LineSelection};
 
 impl DiffState {
@@ -102,18 +102,5 @@ impl DiffState {
         if self.cursor_valid(p) {
             (self.cursor, self.cursor_side) = (Some(p), at.side);
         }
-    }
-
-    pub(crate) fn copy_side(&self) -> Side {
-        self.copy.side()
-    }
-
-    /// The pointer entered or left a line's text on `side`: text selection then copies that
-    /// side. A held press keeps the cell it started in entered, so dragging across to the
-    /// other side doesn't switch.
-    /// Notes the pointer entering or leaving a line's code; returns whether that changed the
-    /// side a selection copies, the only part the view reads.
-    pub(crate) fn hover_text(&mut self, side: Side, cell: CompactDiffKey, inside: bool) -> bool {
-        self.copy.step(side, cell, inside)
     }
 }
