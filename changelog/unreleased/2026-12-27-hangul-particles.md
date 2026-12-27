@@ -1,0 +1,1 @@
+- In `KeepHangul` mode, inline code and adjacent Han characters stay with the Korean particles that follow them.

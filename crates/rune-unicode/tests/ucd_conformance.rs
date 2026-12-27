@@ -898,3 +898,46 @@ fn css_normal_and_loose_respect_uax14_non_tailorable_rules_and_non_cjk_fallthrou
     assert_eq!(seg("€—", LineBreakStrictness::Loose, false), vec!["€", "—"]);
     assert_eq!(seg("€€", LineBreakStrictness::Loose, false), vec!["€", "€"]);
 }
+
+#[test]
+fn keep_hangul_breaks_hangul_as_latin_words_and_leaves_chinese_and_japanese() {
+    fn seg(s: &str, word_option: LineBreakWordOption) -> Vec<&str> {
+        let opts = LineBreakOptions { word_option, ..LineBreakOptions::default() };
+        let bs: Vec<usize> = line_break_boundaries(s, opts).collect();
+        bs.windows(2).map(|w| &s[w[0]..w[1]]).collect()
+    }
+    let keep = |s| seg(s, LineBreakWordOption::KeepHangul);
+    let normal = |s| seg(s, LineBreakWordOption::Normal);
+    assert_eq!(normal("한글 단어"), vec!["한", "글 ", "단", "어"]);
+    assert_eq!(keep("한글 단어"), vec!["한글 ", "단어"]);
+    // Numbers, Latin, brackets, quotes and a Han character stay with the Hangul they touch.
+    for word in ["3개를", "100%가", "PDF를", "함수(function)는", "(가)를", "“인용”은", "‘인용’은", "韓은", "대韓", "㈜회사", "ㅋㅋㅋ", "끝.", "《춘추》는", "책「서언」은", "（가）를", "【표】와"] {
+        assert_eq!(keep(word), vec![word], "{word}");
+    }
+    // Han still breaks from Han, as it must in Chinese.
+    assert_eq!(keep("韓國은"), vec!["韓", "國은"]);
+    assert_eq!(keep("『韓英』에서"), vec!["『韓", "英』에서"]);
+    assert_eq!(keep("韓英 『한글』 은"), vec!["韓", "英 ", "『한글』 ", "은"]);
+    assert_eq!(keep("韓。한글"), vec!["韓。", "한글"]);
+    // The same places as in `and/or` and `well-known`.
+    assert_eq!(keep("가나/다라"), vec!["가나/", "다라"]);
+    assert_eq!(keep("가나-다라"), vec!["가나-", "다라"]);
+    // Conjoining jamo, precomposed or not.
+    assert_eq!(keep("\u{1112}\u{1161}\u{11AB}\u{1100}\u{1173}\u{11AF}"), vec!["\u{1112}\u{1161}\u{11AB}\u{1100}\u{1173}\u{11AF}"]);
+    // A zero-width space still breaks a Hangul word, except beside a code span's padding.
+    assert_eq!(keep("가\u{200B}나"), vec!["가\u{200B}", "나"]);
+    let code = "함수\u{200B}\u{202F}f\u{202F}\u{200B}는";
+    assert_eq!(keep(code), vec![code]);
+    assert_eq!(normal(code), vec!["함", "수\u{200B}", "\u{202F}f\u{202F}\u{200B}", "는"]);
+    // As drawn: the code is an isolate, and a file name is one again together with its padding.
+    let file = "함수\u{200B}\u{2066}\u{202F}\u{202F}\u{2066}a.rs\u{2069}\u{202F}\u{202F}\u{200B}\u{2069}는";
+    assert_eq!(keep(file), vec![file]);
+    assert_eq!(normal(file).last(), Some(&"는"));
+    // Han after the same marks still starts a line.
+    let han = "\u{202F}\u{202F}\u{2066}a.rs\u{2069}\u{202F}\u{202F}\u{200B}\u{2069}的";
+    assert_eq!(keep(han), normal(han));
+    // Text without Hangul breaks as before.
+    for s in ["日本語の文章、「引用」です。", "中文（说明）和“引用”。", "well-known and/or (this) 1,000", "\u{202F}f\u{202F}\u{200B}の"] {
+        assert_eq!(keep(s), normal(s), "{s}");
+    }
+}

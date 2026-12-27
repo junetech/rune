@@ -84,7 +84,8 @@ fn resolve_tok(ch: char, opts: LineBreakOptions) -> Tok {
         }
         other => other,
     };
-    let is_hangul = matches!(raw, Lb::H2 | Lb::H3 | Lb::JL | Lb::JV | Lb::JT);
+    let is_hangul = matches!(raw, Lb::H2 | Lb::H3 | Lb::JL | Lb::JV | Lb::JT)
+        || (opts.word_option == LineBreakWordOption::KeepHangul && lb == Lb::ID && p.script() == crate::Script::Hangul);
     if opts.word_option == LineBreakWordOption::BreakAll && matches!(lb, Lb::AL | Lb::NU) {
         lb = Lb::ID;
     } else if opts.word_option == LineBreakWordOption::KeepHangul && is_hangul {
@@ -103,6 +104,26 @@ fn resolve_tok(ch: char, opts: LineBreakOptions) -> Tok {
         is_keep_all,
         is_zwj: raw == Lb::ZWJ,
     }
+}
+
+/// Keep adjacent Han and Hangul together without suppressing breaks between Han characters.
+fn hangul_join(left: Tok, right: Tok) -> bool {
+    let han = |t: Tok| t.lb == Lb::ID && lookup(t.ch).script() == crate::Script::Han;
+    (right.is_hangul && (left.is_pe || left.is_pf || han(left)))
+        || (left.is_hangul && (han(right) || right.lb == Lb::OP))
+}
+
+/// Markdown pads inline code with narrow no-break spaces and a zero-width break.
+/// Keep that padding with adjacent Hangul, even across direction isolates.
+/// An ordinary zero-width space still breaks the word.
+fn hangul_code_boundary(state: &RuleState, right: Tok, rest: &str, opts: LineBreakOptions) -> bool {
+    let Some(left) = state.prev2 else { return false };
+    let isolate = |c| matches!(c, '\u{2066}'..='\u{2069}');
+    let next = if isolate(right.ch) {
+        let Some(c) = rest.chars().find(|&c| !isolate(c)) else { return false };
+        resolve_tok(c, opts)
+    } else { right };
+    (left.is_hangul && next.ch == '\u{202f}') || (left.ch == '\u{202f}' && next.is_hangul)
 }
 
 /// UAX #14 LB10: treat any remaining (orphan) `CM` or `ZWJ` as plain `AL` (not `$EastAsian`).
@@ -622,7 +643,9 @@ impl Iterator for LineBreakBoundaries<'_> {
                     ) {
                         false
                     } else if state.sp_run == SpRun::Zw {
-                        true // LB8: ZW SP* ÷
+                        // LB8, except at the boundary of a Korean inline code span.
+                        !(o.word_option == LineBreakWordOption::KeepHangul && left_lb == Lb::ZW
+                            && hangul_code_boundary(state, right, &s[after..], o))
                     } else if state.after_zwj
                         || left_lb == Lb::WJ
                         || right.lb == Lb::WJ
@@ -630,8 +653,7 @@ impl Iterator for LineBreakBoundaries<'_> {
                             && state.prev.is_keep_all
                             && right.is_keep_all)
                         || (o.word_option == LineBreakWordOption::KeepHangul
-                            && (state.prev.is_pe || state.prev.is_pf)
-                            && right.is_hangul)
+                            && hangul_join(state.prev, right))
                     {
                         false // LB8a (ZWJ ×), non-tailorable LB11 (WJ), or CSS keep-all
                     } else if matches!(
