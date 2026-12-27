@@ -1,0 +1,1 @@
+- Forward close requests from the Win32 helper window to visible, unowned application windows so minimized apps can exit without losing cross-thread wake-ups.
