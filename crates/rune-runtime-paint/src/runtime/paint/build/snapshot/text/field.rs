@@ -5,6 +5,7 @@
 use crate::runtime::paint::paint_ext::*;
 use super::carets::{SnapshotCaret, SnapshotCarets, flow_snapshot_caret, geometry_snapshot_caret};
 use super::custom::emit_custom_runs;
+use crate::runtime::paint::content::text::caret_shape::caret_rect_for_content;
 use super::{RunDeco, emit_layout_runs};
 use super::super::*;
 use super::super::super::*;
@@ -558,8 +559,8 @@ impl PaintBuildSnapshotTextFieldCoreExt for RuntimeCore {
                         let secondary = if let Some(g) = inp.geometry.as_deref() {
                             geometry_snapshot_caret(g, content, drawn_byte, aff, None, inp.caret_style, r, tk, s, inv_s)
                         } else {
-                            let rect = Self::caret_rect_for_flow(
-                                flow, spec, drawn_byte, aff, inp.caret_style, origin, r[0], tk, s, gliding,
+                            let rect = caret_rect_for_content(
+                                flow, spec, content, drawn_byte, aff, inp.caret_style, origin, r[0], tk, s, gliding,
                             );
                             Some(flow_snapshot_caret(flow, rect, drawn_byte, aff, origin[0], tk, inv_s))
                         };
@@ -611,8 +612,8 @@ impl PaintBuildSnapshotTextFieldCoreExt for RuntimeCore {
             let drop_caret = if let Some(g) = inp.geometry.as_deref() {
                 geometry_snapshot_caret(g, content, drawn_byte, side, None, inp.caret_style, r, tk, s, inv_s)
             } else {
-                let rect = Self::caret_rect_for_flow(
-                    flow, spec, drawn_byte, side, inp.caret_style, origin, r[0], tk, s, gliding,
+                let rect = caret_rect_for_content(
+                    flow, spec, content, drawn_byte, side, inp.caret_style, origin, r[0], tk, s, gliding,
                 );
                 Some(flow_snapshot_caret(flow, rect, drawn_byte, side, origin[0], tk, inv_s))
             };

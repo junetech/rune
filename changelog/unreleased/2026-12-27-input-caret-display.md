@@ -1,0 +1,1 @@
+- Use the displayed text of plain input fields when placing drag, highlight and secondary carets. This fixes a debug assertion during text drops and keeps snapshots aligned with the painted text.
