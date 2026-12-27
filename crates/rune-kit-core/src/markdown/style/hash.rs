@@ -235,6 +235,7 @@ fn hash_style_pair(s: &MarkdownStyle) -> (u64, u64) {
         quote,
         rule,
         body,
+        word_break,
         headings,
         heading_color,
         heading_level_colors,
@@ -388,6 +389,7 @@ fn hash_style_pair(s: &MarkdownStyle) -> (u64, u64) {
     hash_opt_color_f32(highlight_current_ring, state);
 
     hash_text_style(body, state);
+    word_break.hash(state);
     for h in headings {
         hash_text_style(h, state);
     }
@@ -591,6 +593,7 @@ mod tests {
 
         // One builder per `style_setters!` arm.
         assert_invalidates(&base, base_true, "text", |s| s.text(c1));
+        assert_invalidates(&base, base_true, "word_break", |s| s.word_break(rune::WordBreak::KeepHangul));
         assert_invalidates(&base, base_true, "heading_color", |s| s.heading_color(c1));
         assert_invalidates(&base, base_true, "emphasis_color", |s| s.emphasis_color(c1));
         assert_invalidates(&base, base_true, "list_bullet_color", |s| s.list_bullet_color(c1));

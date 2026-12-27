@@ -1,0 +1,1 @@
+- Choose the word break mode with `CodeView::word_break`, `DiffView::word_break` and `MarkdownStyle::word_break`.
