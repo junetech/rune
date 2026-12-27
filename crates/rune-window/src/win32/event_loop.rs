@@ -14,16 +14,17 @@ use std::time::Duration;
 
 use raw_window_handle::{DisplayHandle, HandleError, RawDisplayHandle, WindowsDisplayHandle};
 use rune_core::time::now;
-use rune_win32::Win32::Foundation::{GetLastError, HWND, WAIT_FAILED};
+use rune_win32::Win32::Foundation::{GetLastError, HWND, LPARAM, TRUE, WAIT_FAILED};
 use rune_win32::Win32::Graphics::Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute};
 use rune_win32::Win32::System::Threading::{
     CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateWaitableTimerExW, GetCurrentThreadId, INFINITE,
     SetWaitableTimer, TIMER_ALL_ACCESS,
 };
 use rune_win32::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, DispatchMessageW, GWL_STYLE, GWL_USERDATA, MSG,
-    MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, PostMessageW,
-    QS_ALLINPUT, RegisterClassExW, RegisterWindowMessageA, TranslateMessage, WNDCLASSEXW,
+    CreateWindowExW, DestroyWindow, DispatchMessageW, EnumThreadWindows, GW_OWNER, GWL_EXSTYLE,
+    GWL_STYLE, GWL_USERDATA, GetWindow, IsWindowVisible, MSG, MWMO_INPUTAVAILABLE,
+    MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, PostMessageW, QS_ALLINPUT,
+    RegisterClassExW, RegisterWindowMessageA, TranslateMessage, WM_CLOSE, WNDCLASSEXW,
     WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_OVERLAPPED, WS_POPUP,
     WS_VISIBLE,
 };
@@ -48,7 +49,7 @@ use super::raw_input;
 pub(crate) use super::runner::{EventLoopRunner, InternalEvent};
 use super::window::Win32Window;
 use super::wndproc::{ThreadMsgTargetData, thread_event_target_callback};
-use super::{SendHwnd, encode_wide, get_instance_handle, ignore, set_window_long};
+use super::{SendHwnd, encode_wide, get_instance_handle, get_window_long, ignore, set_window_long};
 
 pub(crate) type EventLoopRunnerShared = Rc<EventLoopRunner>;
 pub(crate) type ThreadExecTask = Box<dyn FnOnce() + Send>;
@@ -478,6 +479,29 @@ pub(super) fn create_event_target_window() -> HWND {
     // SAFETY: sets `WS_VISIBLE | WS_POPUP` so `WM_PAINT` still fires during modal loops.
     unsafe { set_window_long(hwnd, GWL_STYLE, (WS_VISIBLE | WS_POPUP) as isize) };
     hwnd
+}
+
+/// Forwards `WM_CLOSE` from the helper window to each visible, unowned app window on this thread.
+///
+/// Even when cloaked, the helper has the `WS_VISIBLE` style and can appear above a minimized
+/// app window in the Z order. In that case, `taskkill` or .NET's `Process.CloseMainWindow`
+/// can send `WM_CLOSE` to the helper.
+pub(super) fn close_app_windows() {
+    unsafe extern "system" fn close(hwnd: HWND, _: LPARAM) -> BOOL {
+        // SAFETY: `EnumThreadWindows` supplies a handle to a window on this thread.
+        unsafe {
+            // Exclude tool windows, including the helper and overlay panels.
+            if IsWindowVisible(hwnd) != 0
+                && GetWindow(hwnd, GW_OWNER).is_null()
+                && get_window_long(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW == 0
+            {
+                ignore(PostMessageW(hwnd, WM_CLOSE, 0, 0));
+            }
+        }
+        TRUE
+    }
+    // SAFETY: `close` uses the Win32 callback ABI and ignores the `LPARAM` argument.
+    ignore(unsafe { EnumThreadWindows(GetCurrentThreadId(), Some(close), 0) });
 }
 
 pub(super) fn insert_event_target_window_data(hwnd: HWND, runner: EventLoopRunnerShared, exec_tasks: ThreadExecQueue) {
