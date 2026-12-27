@@ -146,12 +146,7 @@ impl View {
         let base_gutter = opaque_over(l.gutter_fill(c.kind, lit), bg);
         let gutter_fill = if is_cursor { crate::over(l.hover, base_gutter) } else { base_gutter };
         let digits = st.digits(f);
-        let copy = match c.kind {
-            LineKind::Context => true,
-            LineKind::Added => st.copy_side() == Side::New,
-            LineKind::Removed => st.copy_side() == Side::Old,
-        };
-        let hover_side = if c.kind == LineKind::Removed { Side::Old } else { Side::New };
+        let side = if c.kind == LineKind::Removed { Side::Old } else { Side::New };
         // The marker, numbers and "+" hold to the viewport's left edge while the code scrolls
         // sideways under them, on the gutter's own opaque fill.
         let mut gutter = row()
@@ -185,7 +180,7 @@ impl View {
         let mut line = l.apply_hover_motion(
             inner
                 .child(gutter)
-                .child(self.code_or_field(st, f, &c, copy, hover_side, st.keys[i], hl, fill).key("code")),
+                .child(self.code_or_field(st, f, &c, side, hl, fill).key("code")),
         );
         if is_cursor {
             line = line.outline(1.0, -1.0, l.focus);
@@ -227,7 +222,6 @@ impl View {
             {
                 cell.text = st.side_line(f, side, line).unwrap_or(c.text);
             }
-            let copy = st.copy_side() == side;
             h = l.apply_hover_motion(h.fill(fill).hover(l.hover).hover_group())
                 .role("listitem")
                 .focus_selected(selected);
@@ -238,7 +232,7 @@ impl View {
             h = h
                 .child(self.bar(kind, side_marked))
                 .child(self.number(st, i, f, n, side, kind, lit, is_cursor, digits).key("n"))
-                .child(self.code_or_field(st, f, &cell, copy, side, st.keys[i], side_hl, fill).key("code"));
+                .child(self.code_or_field(st, f, &cell, side, side_hl, fill).key("code"));
             if let Some(at) = n.map(|n| LineRef::new(side, n)).filter(|&at| self.bind.can_comment(f, at)) {
                 h = h.child(self.plus(f, at, is_cursor).absolute(BAR + l.number_w(digits) - 10.0, l.plus_y()));
             }
@@ -322,9 +316,8 @@ impl View {
         st: &DiffState,
         f: usize,
         c: &Cell<'_>,
-        copy: bool,
+        selectable: bool,
         side: Side,
-        row_key: CompactDiffKey,
         highlights: Vec<TextHighlight>,
         row_fill: Color,
     ) -> El {
@@ -362,18 +355,23 @@ impl View {
         if split_unwrapped {
             t = t.live_offset(st.split_scroll_x());
         }
-        if copy {
+        let mut box_el = col().grow(1.0).min_w(0.0).pl(CODE_PAD.0).pr(CODE_PAD.1);
+        if selectable {
             t = t.selectable(true).trailing_space_on_double_click(self.trailing_space_on_double_click).selection_color(l.selection);
             t = pads.into_iter().fold(t, |t, r| t.uncopied(r));
+            if let Some(text) = &mut t.text {
+                let shared = st.mode() == DiffMode::Unified && c.kind == LineKind::Context;
+                text.cold.selection_columns = Some(st.copy_old.clone());
+                text.cold.selection_column = (!shared).then_some(side == Side::Old);
+            }
         }
-        let mut box_el = col().grow(1.0).min_w(0.0).pl(CODE_PAD.0).pr(CODE_PAD.1);
         if split_unwrapped {
             box_el = box_el.items_start().clip_soft(0.0);
         }
         if self.touch_select_code {
             box_el = self.bind.bind_code_tap(box_el, f, LineRef::new(src, n));
         }
-        let mut code = self.bind.bind_code_hover(box_el.child(t), side, row_key);
+        let mut code = box_el.child(t);
         if c.no_newline {
             let mut eof = text(self.label(DiffLabel::NoNewlineAtEndOfFile)).font(l.small).color(l.muted).opacity(0.6).key("eof").pb(2.0);
             if split_unwrapped {

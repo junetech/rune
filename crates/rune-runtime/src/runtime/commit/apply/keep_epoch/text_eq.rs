@@ -82,7 +82,7 @@ fn same_text_extra(a: &crate::cold::Cold<crate::el::TextExtra>, b: &crate::cold:
         return text_extra_reusable(a);
     }
     let crate::el::TextExtra {
-        source, live, live_reflow,
+        selection_columns, selection_column, source, live, live_reflow,
         #[cfg(debug_assertions)]
         live_source: _,
         positioned, link_cursor, helps, on_link_hover, on_link_focus, on_hover_offset, word_at, advance_in,
@@ -96,6 +96,12 @@ fn same_text_extra(a: &crate::cold::Cold<crate::el::TextExtra>, b: &crate::cold:
     } = &**b;
     // LiveText and run-measured cells never preserve epochs across rebuilds.
     opt_box_eq(&a.source, source)
+        && a.selection_column == *selection_column
+        && match (&a.selection_columns, selection_columns) {
+            (None, None) => true,
+            (Some(a), Some(b)) => std::rc::Rc::ptr_eq(a, b),
+            _ => false,
+        }
         && a.live.is_none() && live.is_none()
         && a.live_reflow == *live_reflow
         && a.advance_in.is_none() && advance_in.is_none()

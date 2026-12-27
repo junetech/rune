@@ -107,6 +107,14 @@ impl RuntimeCore {
         {
             return;
         }
+        // A whole drag can arrive before the next frame. Choose group membership
+        // here, before resolving the drag, without rebuilding rows on pointer moves.
+        if let Some(text) = self.tree.node(i).text()
+            && let Some(active) = &text.cold.selection_columns
+            && active.replace(text.cold.selection_column.unwrap_or(false)) != active.get()
+        {
+            self.edit.group_bands.invalidate();
+        }
         let i_end = EndRef::Mounted(i);
         let holder = self.selection_holder_end().filter(|&h| h == i_end || self.end_same_group(h, i_end));
         match holder {
