@@ -81,6 +81,28 @@ fn idle_state_machine_handles_rest_disconnect_and_short_worker_idle() {
     );
 }
 
+#[cfg(windows)]
+#[test]
+fn windows_keeps_math_pixels_after_upload() {
+    use rune::image::pixels::{Backing, ImageAtlas};
+
+    let _guard = raster::FONT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut sandbox = Sandbox::new().expect("sandbox initializes");
+    let key = MathKey::new("x^2 + y^2 = z^2", 14.0, Color::WHITE, 2.0);
+    let rendered = sandbox.render_one(&key, 14.0, Color::WHITE, 2.0).expect("rendered formula");
+    let px = &rendered.pixels;
+    let (w, h) = px.size();
+    assert!(rendered.byte_len > raster::reload_retained_bytes(&key));
+    let mut atlas = ImageAtlas::default();
+    atlas.set_backing(Backing::Gpu);
+    let placed = atlas.place(px, [w as f32, h as f32]).expect("places math bitmap");
+    let mut uploaded = false;
+    atlas.drain_page_uploads(placed.page, false, |_, _, _, _, _| uploaded = true);
+    assert!(uploaded);
+    assert!(px.with_rgba(|_, _, _| ()).is_some());
+    assert!(!px.needs_reload());
+}
+
 #[test]
 fn sandbox_and_font_store_report_honest_heap_gauge_bytes() {
     let _font_guard = raster::FONT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
