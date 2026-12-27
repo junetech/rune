@@ -1,0 +1,1 @@
+- Keep rendered formula pixels in the Windows math cache to avoid repeated idle reloads in long Markdown documents (#12023).
