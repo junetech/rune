@@ -22,6 +22,8 @@ mod rows;
 mod window;
 #[cfg(test)]
 mod window_tests;
+#[cfg(test)]
+mod word_break_tests;
 use measure::Geometry;
 pub(super) use measure::{CodeCellTplCache, auto_layout};
 #[cfg(test)]
