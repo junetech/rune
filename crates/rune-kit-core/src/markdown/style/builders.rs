@@ -52,6 +52,8 @@ impl MarkdownStyle {
     style_setters! {
         /// Body, heading (levels 1 to 3 and the muted level 4+) and emphasis colour.
         [set] text(c: Color) => text;
+        /// Selects the word-breaking mode for Markdown text, including windowed blocks.
+        [set] word_break(mode: rune::WordBreak) => word_break;
         /// Level 4+ headings and list markers.
         [set] muted(c: Color) => muted;
         [set] link_underline(c: Color) => link_underline;

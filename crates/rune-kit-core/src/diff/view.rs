@@ -274,6 +274,7 @@ pub struct DiffView<S> {
     select_by_numbers: bool,
     line_numbers: DiffNumbers,
     wrap_indent: Option<u8>,
+    word_break: rune::WordBreak,
     caret_browsing: bool,
     a11y_line_labels: bool,
     look: look::LookSpec,
@@ -284,6 +285,12 @@ pub struct DiffView<S> {
 }
 
 impl<S: 'static> DiffView<S> {
+    /// Selects the word-breaking mode for wrapped diff lines.
+    pub fn word_break(mut self, mode: rune::WordBreak) -> Self {
+        self.word_break = mode;
+        self
+    }
+
     pub fn new(
         get: impl Fn(&S) -> &DiffState + 'static,
         get_mut: impl Fn(&mut S) -> &mut DiffState + 'static,
@@ -300,6 +307,7 @@ impl<S: 'static> DiffView<S> {
             select_by_numbers: true,
             line_numbers: DiffNumbers::default(),
             wrap_indent: None,
+            word_break: rune::WordBreak::Normal,
             caret_browsing: false,
             a11y_line_labels: true,
             look: look::LookSpec::default(),
@@ -404,6 +412,7 @@ impl<S: 'static> DiffView<S> {
             select_by_numbers: self.select_by_numbers,
             line_numbers: self.line_numbers,
             wrap_indent: self.wrap_indent,
+            word_break: self.word_break,
             caret_browsing: self.caret_browsing,
             a11y_line_labels: self.a11y_line_labels,
             labels: self.labels,
@@ -463,6 +472,7 @@ struct View {
     select_by_numbers: bool,
     line_numbers: DiffNumbers,
     wrap_indent: Option<u8>,
+    word_break: rune::WordBreak,
     caret_browsing: bool,
     a11y_line_labels: bool,
     labels: Option<labels::LabelsFn>,
@@ -530,7 +540,7 @@ impl View {
             let list = self
                 .bind
                 .bind_list(list, count, self.clone())
-                .virtual_rows_version(st.keys_rev)
+                .virtual_rows_version((st.keys_rev, self.word_break))
                 .virtual_overscan(0.6, 0.3);
             let mut scroll =
                 col().key("scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false });
@@ -646,7 +656,7 @@ impl View {
                         highlights.version(),
                         st.syntax_version(r),
                     ),
-                    (self.line_numbers, self.wrap_indent),
+                    (self.line_numbers, self.wrap_indent, self.word_break),
                 );
                 memo(key, version, move || self.line(s, st, i, highlights, marked))
             }

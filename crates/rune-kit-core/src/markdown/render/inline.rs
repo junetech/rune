@@ -643,6 +643,7 @@ impl Renderer<'_> {
 
     /// `e`, a text, selectable when the markdown is (after its links, so it shows the I-beam).
     pub(in crate::markdown) fn select(&self, e: El) -> El {
+        let e = e.word_break(self.s.word_break);
         if self.selectable { let e = e.selectable(true).selection_color(self.s.selection); match &self.word_at { Some(w) => (w.wire)(e), None => e } } else { e }
     }
 

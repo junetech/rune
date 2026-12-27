@@ -43,6 +43,7 @@ pub struct MarkdownStyle {
     pub(super) quote: QuoteLook,
     pub(super) rule: Color,
     pub(super) body: TextStyle,
+    pub(super) word_break: rune::WordBreak,
     /// Heading text styles for levels 1 through 6.
     pub(super) headings: [TextStyle; 6],
     /// Heading text colour for all levels (levels 1 to 3 use `text` and 4+ use `muted` by default).
@@ -265,6 +266,7 @@ impl MarkdownStyle {
             quote: QuoteLook { width: 2.0, pad: 12.0, text: None },
             rule: c.border_base,
             body,
+            word_break: rune::WordBreak::Normal,
             headings: [
                 heading(17.0, 24.0),
                 heading(15.0, 24.0),

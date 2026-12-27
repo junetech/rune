@@ -344,7 +344,7 @@ impl View {
             t = t.text_highlights(highlights);
         }
         t = if st.wraps() {
-            let t = t.w_full();
+            let t = t.word_break(self.word_break).w_full();
             match self.wrap_indent {
                 Some(extra) => t.hanging_indent_leading_whitespace(extra),
                 None => t,

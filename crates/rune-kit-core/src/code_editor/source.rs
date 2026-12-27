@@ -87,6 +87,7 @@ pub struct CodeView<'a> {
     gutter_width: Option<f32>,
     wrap: bool,
     wrap_anywhere: bool,
+    word_break: rune::WordBreak,
     line_starts: Option<&'a [usize]>,
     active_line: Option<usize>,
     selectable: bool,
@@ -131,6 +132,7 @@ impl<'a> CodeView<'a> {
             gutter_width: None,
             wrap: false,
             wrap_anywhere: false,
+            word_break: rune::WordBreak::Normal,
             line_starts: None,
             active_line: None,
             selectable: true,
@@ -139,6 +141,12 @@ impl<'a> CodeView<'a> {
     }
 
     impl_code_surface_builders!();
+
+    /// Selects the word-breaking mode for wrapped source text.
+    pub fn word_break(mut self, mode: rune::WordBreak) -> Self {
+        self.word_break = mode;
+        self
+    }
 
     /// Supplies precomputed ascending byte offsets for each logical line in `source` (either
     /// 0-based relative to `source` or a borrowed sub-slice of a parent file's line-start index;
@@ -315,9 +323,9 @@ impl<'a> CodeView<'a> {
         code = if !self.wrap {
             code.nowrap()
         } else if self.wrap_anywhere {
-            code.wrap_anywhere().wrap_greedy()
+            code.word_break(self.word_break).wrap_anywhere().wrap_greedy()
         } else {
-            code.wrap().wrap_greedy()
+            code.word_break(self.word_break).wrap().wrap_greedy()
         };
         if self.by_line {
             code = code.by_line();
