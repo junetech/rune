@@ -222,7 +222,7 @@ impl FxStreamHasher {
         let Dialect {
             autolink, autolink_code, hard_breaks, html_as_text, html_breaks,
             math_allow_suffix, alerts, details, footnotes, hide_html_comments, single_tilde,
-            commonmark_list_interrupts,
+            commonmark_list_interrupts, footnote_links,
         } = dialect;
         let dialect_bits = u64::from(autolink)
             | (u64::from(autolink_code) << 1)
@@ -235,7 +235,8 @@ impl FxStreamHasher {
             | (u64::from(footnotes) << 8)
             | (u64::from(hide_html_comments) << 9)
             | (u64::from(single_tilde) << 10)
-            | (u64::from(commonmark_list_interrupts) << 11);
+            | (u64::from(commonmark_list_interrupts) << 11)
+            | (u64::from(footnote_links) << 12);
         let meta = u64::from(self.tail_len) | (dialect_bits << 8) | (u64::from(transform_id.is_some()) << 24);
         state = fx_mix_word(state, meta);
         if let Some((lo, hi)) = transform_id {

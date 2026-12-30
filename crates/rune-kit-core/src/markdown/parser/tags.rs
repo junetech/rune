@@ -156,7 +156,15 @@ pub(super) fn start(
         Tag::Emphasis => open(b, Style::Em, None),
         Tag::Strikethrough if b.active.is_some_and(|(_, at, end)| (at..end).contains(&range.start)) => b.skip_strike_end = true,
         Tag::Strikethrough => open(b, Style::Strike, None),
-        Tag::Link { dest_url, .. } => open(b, Style::Link, Some(dest_url.into_owned())),
+        Tag::Link { dest_url, .. } => {
+            let dest = dest_url.into_owned();
+            let dest = if dialect.footnotes && dialect.footnote_links {
+                super::footnote::written_address(dest)
+            } else {
+                dest
+            };
+            open(b, Style::Link, Some(dest));
+        }
         Tag::Image { dest_url, title, .. } => {
             let start = b.inline().1.text.len();
             b.image_starts.push(start);

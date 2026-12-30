@@ -133,6 +133,8 @@ pub(super) struct Builder {
     pub(super) next_details: usize,
     pub(super) in_summary: Option<super::details::SummaryBuf>,
     pub(super) keep_inline_images: bool,
+    /// The references drawn as links so far.
+    pub(super) references: super::footnote::References,
 }
 
 impl Builder {
@@ -162,6 +164,7 @@ impl Builder {
             next_details: 0,
             in_summary: None,
             keep_inline_images: false,
+            references: super::footnote::References::default(),
         }
     }
 

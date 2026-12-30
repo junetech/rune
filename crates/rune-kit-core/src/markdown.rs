@@ -130,7 +130,7 @@ use builder::VisibleBlocksWire;
 use links::{CodeLink, LinkHelp, LinkLook, LinkRing, LinkTargets, LinkWire};
 #[cfg(test)]
 use memo::{block_builds, reset_block_builds};
-pub use parser::{html_comments, parse, parse_with};
+pub use parser::{FootnoteLink, html_comments, parse, parse_with};
 
 use autolink::autolink_inline;
 #[cfg(test)]
@@ -478,12 +478,13 @@ impl Markdown {
             || self.word_at.is_some();
         let Dialect {
             autolink, autolink_code, hard_breaks, html_as_text, html_breaks, math_allow_suffix, alerts, details, footnotes,
-            hide_html_comments, single_tilde, commonmark_list_interrupts,
+            hide_html_comments, single_tilde, commonmark_list_interrupts, footnote_links,
         } = self.dialect;
-        // Bits 5 to 7 of the last word, below `word_break`.
+        // Bits 5 to 7 of the last word, below `word_break`, and bit 16 above it.
         let reading = (u64::from(hide_html_comments) << 5)
             | (u64::from(single_tilde) << 6)
-            | (u64::from(commonmark_list_interrupts) << 7);
+            | (u64::from(commonmark_list_interrupts) << 7)
+            | (u64::from(footnote_links) << 16);
         let reveal_unit = match self.reveal_unit {
             rune::RevealUnit::Word => 0u32,
             rune::RevealUnit::Grapheme => 1u32,
@@ -755,6 +756,8 @@ mod block_window_tests;
 mod details_tests;
 #[cfg(test)]
 mod dialect_tests;
+#[cfg(test)]
+mod footnote_links_tests;
 #[cfg(test)]
 mod growth_window_tests;
 #[cfg(test)]

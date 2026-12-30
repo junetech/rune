@@ -912,3 +912,42 @@ fn strikethrough_double_tilde_keeps_single_tildes_literal() {
     let all = events_only("~one~", Options::all());
     assert!(all.iter().any(|e| matches!(e, Event::Start(Tag::Strikethrough))));
 }
+
+/// The option allows an exclamation mark before a footnote reference when no image matches.
+#[test]
+fn a_footnote_reference_can_follow_an_exclamation_mark() {
+    let read = |src, options| -> Vec<(Event<'_>, std::ops::Range<usize>)> {
+        Parser::new_ext(src, options).into_offset_iter().collect()
+    };
+    let notes = Options::ENABLE_FOOTNOTES;
+    let marked = notes | Options::FOOTNOTES_AFTER_EXCLAMATION;
+    let src = "a![^n] *b*![^N]!\n\n[^n]: c\n";
+    // The parser needs both options to recognize the reference here.
+    for options in [notes, Options::FOOTNOTES_AFTER_EXCLAMATION] {
+        let events = read(src, options);
+        assert!(!events.iter().any(|(ev, _)| matches!(ev, Event::FootnoteReference(_))), "{events:?}");
+    }
+    let events = read(src, marked);
+    let found: Vec<_> = events.iter().filter(|(ev, _)| matches!(ev, Event::FootnoteReference(_))).cloned().collect();
+    assert_eq!(found, [(Event::FootnoteReference("n".into()), 2..6), (Event::FootnoteReference("N".into()), 11..15)]);
+    // Keep both exclamation marks and the surrounding text.
+    let text: String = events.iter().filter_map(|(ev, _)| match ev { Event::Text(t) => Some(&**t), _ => None }).collect();
+    assert_eq!(text, "a! b!!c");
+    for (ev, range) in &events {
+        if let Event::Text(t) = ev {
+            assert_eq!(&src[range.clone()], &**t);
+        }
+    }
+    // Cover undefined labels, image syntax, code and an escaped exclamation mark.
+    for src in [
+        "![^n] and [^m]\n\n[^m]: c\n",
+        "![^n](b.png)\n\n[^n]: c\n",
+        "![^n][b] ![^n][]\n\n[b]: d.png\n\n[^n]: c\n",
+        "`![^n]`\n\n    ![^n]\n\n[^n]: c\n",
+    ] {
+        let count = |options| read(src, options).iter().filter(|(ev, _)| matches!(ev, Event::FootnoteReference(_))).count();
+        let expected = usize::from(src.contains("![^n][]"));
+        assert_eq!(count(marked) - count(notes), expected, "{src:?}");
+    }
+    assert_eq!(read("\\![^n]\n\n[^n]: c\n", marked), read("\\![^n]\n\n[^n]: c\n", notes));
+}

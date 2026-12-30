@@ -8,7 +8,7 @@
 
 use std::ops::Range;
 
-use super::super::{Block, Dialect, Inline, Options};
+use super::super::{Block, Dialect, Inline};
 use super::builder::{Builder, Container, MAX_ELEMENT_DEPTH};
 use super::footnote::FootnoteNumbers;
 use super::map::{BlockMap, DetailsMeta, QuoteMeta, SpanMap};
@@ -491,7 +491,7 @@ fn parse_raw_summary(
     let sub_dialect = Dialect { details: false, alerts: false, ..dialect };
     let mut opts = strikethrough(sub_dialect);
     if sub_dialect.footnotes {
-        opts |= Options::ENABLE_FOOTNOTES;
+        opts |= super::footnotes(sub_dialect);
     }
     let (parse_src, mut math) = math::Math::prepare(&buf, opts, sub_dialect.math_allow_suffix);
     let parse_src: &str = &parse_src;
