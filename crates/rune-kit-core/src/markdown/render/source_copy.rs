@@ -9,7 +9,7 @@ use rune_markdown::{Event, Tag, TagEnd};
 
 use super::super::Dialect;
 use super::super::interrupt::list_interrupts;
-use super::super::parser::{hide_comments, options, parser_ext};
+use super::super::parser::{hide_comments, html_images, options, parser_ext};
 
 enum SrcNode {
     List(Vec<SrcItem>),
@@ -45,19 +45,20 @@ fn push_node(stack: &mut [Frame], node: SrcNode) {
 }
 
 /// Parses a single top-level block's Markdown source into its list/quote container tree with
-/// exact item byte ranges (using the same list and comment rules as `parser.rs`).
+/// exact item byte ranges (using the same list and HTML rules as `parser.rs`).
 fn parse_block_tree(src: &str, dialect: Dialect) -> Vec<SrcNode> {
     // Treat alert and footnote markers as text. We only need lists and quotes.
     let opts = options(Dialect { alerts: false, footnotes: false, ..dialect });
     let events = hide_comments(src, parser_ext(src, opts).into_offset_iter(), dialect);
+    let events = html_images(src, events, dialect);
     let mut events = list_interrupts(src, events, dialect).peekable();
     let mut stack = vec![Frame::Root(Vec::new())];
     let mut in_leaf: usize = 0;
     while let Some((ev, range)) = events.next() {
         match ev {
-            // A comment-only block separates items but occupies no position on screen.
+            // A block of hidden HTML separates items but occupies no position on screen.
             Event::Start(Tag::HtmlBlock)
-                if dialect.hide_html_comments
+                if (dialect.hide_html_comments || dialect.html_images)
                     && in_leaf == 0
                     && events.next_if(|(ev, _)| matches!(ev, Event::End(TagEnd::HtmlBlock))).is_some() =>
             {

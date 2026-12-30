@@ -7,6 +7,7 @@ mod builder;
 mod comments;
 mod details;
 mod footnote;
+mod images;
 mod map;
 mod math;
 mod probe;
@@ -18,11 +19,13 @@ mod text;
 use builder::{Builder, Container, ListSlot, MAX_FLATTENED_TAIL_ITEMS};
 use map::{code_span_content_range, map_code_span};
 use table::pending_table;
-use text::{is_html_break, push_html_text, push_inline_html, push_plain_inline_text, should_break_before_code};
+use text::{is_html_break, push_html_line, push_inline_html, push_plain_inline_text, should_break_before_code};
 
 pub use comments::html_comments;
 pub use footnote::FootnoteLink;
+pub use images::{HtmlPicture, HtmlSource};
 pub(super) use comments::hide_comments;
+pub(super) use images::html_images;
 pub(super) use builder::{MAX_TABLE_COLUMNS, MAX_TABLE_PARSED_CELLS, build_deep_tail, line_indent_cols};
 pub(super) use map::{BlockMap, DetailsMeta, QuoteMeta, SpanMap};
 #[cfg(test)]
@@ -434,6 +437,9 @@ impl<'a> Walk<'a> {
         if b.code.is_none() && math.claim(b, src, parse_src, &ev, &range) {
             return;
         }
+        if dialect.html_images && details::push_summary_image(b, &ev, &range) {
+            return;
+        }
         match ev {
             Event::Start(tag) => tags::start(b, tag, range, src, dialect, skip),
             Event::End(tag) => tags::end(b, tag, src, dialect, footnotes),
@@ -484,8 +490,7 @@ impl<'a> Walk<'a> {
             Event::Html(ref t) if dialect.details && b.code.is_none() && details::handle_html(b, src, t, &range, false, dialect, footnotes) => {}
             Event::Html(t) if dialect.html_as_text => {
                 if b.code.is_none() {
-                    let inl = b.inline();
-                    push_html_text(src, &mut inl.1.text, &mut inl.3, &t, range, '\n');
+                    push_html_line(b, src, &t, range, dialect);
                 }
             }
             Event::FootnoteReference(label) if dialect.footnotes && b.code.is_none() => {
@@ -658,7 +663,7 @@ pub(super) fn parse_doc_tail(src: &str, dialect: Dialect) -> (ParsedDoc, Tail, b
     let parse_src: &str = &parse_src;
     let parser = parser_ext(parse_src, opts);
     let mut has_ref_def = parser.reference_definitions().iter().next().is_some();
-    let events = hide_comments(src, parser.into_offset_iter(), dialect);
+    let events = html_images(src, hide_comments(src, parser.into_offset_iter(), dialect), dialect);
     let mut events = super::interrupt::list_interrupts(parse_src, events, dialect);
     let mut footnote_plan = None;
     if dialect.footnotes && footnote::may_have_footnote_def(parse_src) {
@@ -697,7 +702,8 @@ pub(super) fn parse_doc_tail(src: &str, dialect: Dialect) -> (ParsedDoc, Tail, b
     if dialect.details && b.next_details > 0 {
         b.cuts.clear();
     }
-    let last_para = b.last_root_para.take();
+    images::drop_cuts_after_open_tag(&mut b, src, dialect);
+    let last_para = b.last_root_para.take().filter(|_| !images::splits_last_block(&b, dialect));
     // The parser reads provisional cells without the document's footnote definitions.
     // Keep the original paragraph until the table can preserve its footnote links.
     let linked = dialect.footnotes && dialect.footnote_links;

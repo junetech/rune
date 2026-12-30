@@ -79,6 +79,17 @@ pub(super) fn push_inline_html(b: &mut Builder, raw: &str, t: &str, range: Range
     push_html_text(raw, &mut inl.1.text, &mut inl.3, t, range, line_break);
 }
 
+/// Appends a line of an HTML block. With HTML images on, space after an image or after a
+/// `<details>` or `<summary>` tag does not start a paragraph.
+pub(super) fn push_html_line(b: &mut Builder, raw: &str, t: &str, range: Range<usize>, dialect: Dialect) {
+    let is_at_start = b.inline.as_ref().is_none_or(|inl| inl.1.text.is_empty());
+    if dialect.html_images && is_at_start && t.trim_ascii().is_empty() {
+        return;
+    }
+    let inl = b.inline();
+    push_html_text(raw, &mut inl.1.text, &mut inl.3, t, range, '\n');
+}
+
 /// Appends raw HTML text `t` to `text` and maps it into `map`, replacing every `\r\n`, `\n` or
 /// `\r` with `line_break`. Fast-paths when no line break in `t` needs rewriting.
 pub(super) fn push_html_text(

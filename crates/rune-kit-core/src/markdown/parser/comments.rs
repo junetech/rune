@@ -17,7 +17,7 @@ use super::details::find_tag_end;
 
 type Ev<'a> = (Event<'a>, Range<usize>);
 
-const BLANK: [char; 2] = [' ', '\t'];
+pub(super) const BLANK: [char; 2] = [' ', '\t'];
 
 pub(in crate::markdown) struct HideComments<'a, I: Iterator<Item = Ev<'a>>> {
     src: &'a str,
@@ -173,7 +173,7 @@ fn is_comment(ev: &Event<'_>) -> bool {
 
 /// Return part of an event and its source range. If the parser changed the byte count
 /// (for example, by replacing `\0`), keep the full range for each part.
-fn part<'a>(t: Cow<'a, str>, range: &Range<usize>, at: Range<usize>) -> (Cow<'a, str>, Range<usize>) {
+pub(super) fn part<'a>(t: Cow<'a, str>, range: &Range<usize>, at: Range<usize>) -> (Cow<'a, str>, Range<usize>) {
     if at == (0..t.len()) {
         return (t, range.clone());
     }
@@ -186,7 +186,7 @@ fn part<'a>(t: Cow<'a, str>, range: &Range<usize>, at: Range<usize>) -> (Cow<'a,
 }
 
 /// Whether the HTML block that starts `html` holds literal text (CommonMark §4.6, start condition 1).
-fn is_literal(html: &str) -> bool {
+pub(super) fn is_literal(html: &str) -> bool {
     let html = html.trim_start();
     ["<pre", "<script", "<style", "<textarea"].iter().any(|tag| {
         html.get(..tag.len()).is_some_and(|t| t.eq_ignore_ascii_case(tag))

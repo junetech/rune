@@ -175,7 +175,7 @@ fn fallback_probe_doc_tail(src: &str, dialect: Dialect) -> (Tail, bool, usize, O
 /// only when a fallback full parse ran (math or deep nesting) so callers reuse it without reparsing.
 pub(in crate::markdown) fn probe_doc_tail(src: &str, dialect: Dialect) -> (Tail, bool, usize, Option<ParsedDoc>) {
     if super::super::renderers::may_have_inline_math(src)
-        || (dialect.details && src.contains('<'))
+        || ((dialect.details || dialect.html_images) && src.contains('<'))
         || (dialect.footnotes && super::footnote::may_have_footnote_def(src))
     {
         return fallback_probe_doc_tail(src, dialect);
