@@ -8,11 +8,13 @@ use crate::search::{FoldScratch, FoldSearcher};
 
 use super::{Block, BlockMap, Dialect, InputTransform, Markdown, Source, SpanMap, doc_cached_for_render};
 
+mod details;
 mod place;
 mod ranges;
 #[cfg(feature = "mermaid")]
 mod supported;
 
+pub use details::{DetailsSection, details_sections};
 pub use place::TextStep;
 
 #[cfg(feature = "mermaid")]

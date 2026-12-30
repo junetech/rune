@@ -1,5 +1,6 @@
 //! Source-to-rendered byte mappings parallel to [`Block`] and inline code spans.
 
+use std::hash::{Hash, Hasher};
 use std::mem::size_of;
 
 use super::super::*;
@@ -207,13 +208,23 @@ pub(in crate::markdown) struct TableMap {
 
 /// Metadata for a parsed HTML `<details>`/`<summary>` block stored beside [`Block::Quote`] so the
 /// public [`Block`] enum keeps its shape.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::markdown) struct DetailsMeta {
     pub(in crate::markdown) index: usize,
     /// Whether the first child of the paired `Block::Quote` is the parsed `<summary>` paragraph.
     pub(in crate::markdown) has_summary: bool,
     pub(in crate::markdown) open_attr: bool,
     pub(in crate::markdown) unclosed: bool,
+    /// Source range from the opening tag through the closing tag or the last enclosed element.
+    pub(in crate::markdown) source: Range<usize>,
+}
+
+impl Hash for DetailsMeta {
+    /// Moving a section in the source does not change its appearance or its memo key.
+    fn hash<H: Hasher>(&self, h: &mut H) {
+        let Self { index, has_summary, open_attr, unclosed, source: _ } = self;
+        (index, has_summary, open_attr, unclosed).hash(h);
+    }
 }
 
 /// Kind of container represented by a [`Block::Quote`] + [`BlockMap::Quote`] pair.
@@ -241,6 +252,15 @@ impl QuoteMeta {
         match self {
             Self::Alert(kind) => Some(*kind),
             Self::Plain | Self::Details(_) => None,
+        }
+    }
+
+    /// The source range of a `<details>` block, to move it with the source maps around it.
+    #[inline]
+    pub(in crate::markdown) fn source_mut(&mut self) -> Option<&mut Range<usize>> {
+        match self {
+            Self::Details(d) => Some(&mut d.source),
+            Self::Plain | Self::Alert(_) => None,
         }
     }
 }
@@ -281,7 +301,10 @@ impl BlockMap {
                     }
                 }
             }
-            BlockMap::Quote(inner, _) => {
+            BlockMap::Quote(inner, meta) => {
+                if let Some(source) = meta.source_mut() {
+                    *source = source.start + offset..source.end + offset;
+                }
                 for b in inner {
                     *b = std::mem::take(b).shift_src(offset);
                 }

@@ -349,7 +349,11 @@ fn remap_block_map(root: &mut BlockMap, prefix_len: usize, tail_start: usize) ->
                     }
                 }
             }
-            BlockMap::Quote(inner, _) => {
+            BlockMap::Quote(inner, meta) => {
+                if let Some(source) = meta.source_mut() {
+                    *source = remap_offset(source.start, prefix_len, tail_start)?
+                        ..remap_offset(source.end, prefix_len, tail_start)?;
+                }
                 for child in inner {
                     stack.push(child);
                 }

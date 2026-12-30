@@ -232,6 +232,8 @@ impl Markdown {
     /// Also enables [`Dialect::details`](super::Dialect::details). To parse `<details>` as
     /// always-open, non-pressable sections without a handler, set `Dialect::new().details(true)`.
     /// While [`Self::streaming`] is `true`, an unclosed `<details>` stays visible.
+    ///
+    /// Use [`details_sections`](super::details_sections) to find the block for a given `index`.
     pub fn details<S: 'static>(
         mut self,
         open: impl Fn(usize, bool) -> bool + 'static,

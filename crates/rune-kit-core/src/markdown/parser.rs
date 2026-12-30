@@ -18,7 +18,7 @@ mod text;
 
 use builder::{Builder, Container, ListSlot, MAX_FLATTENED_TAIL_ITEMS};
 use map::{code_span_content_range, map_code_span};
-use table::pending_table;
+use table::{pending_table, unclosed_interrupting_table};
 use text::{is_html_break, push_html_line, push_inline_html, push_plain_inline_text, should_break_before_code};
 
 pub use comments::html_comments;
@@ -69,42 +69,6 @@ pub(super) fn options(dialect: Dialect) -> Options {
     if dialect.alerts { opts |= Options::ENABLE_ALERTS; }
     if dialect.footnotes { opts |= footnotes(dialect); }
     opts
-}
-
-/// True when a top-level table starting at `at` directly follows a non-blank line and its
-/// delimiter row has not yet ended with `\n` or `\r`. While the delimiter line is still open at
-/// EOF, appending text (for example `x` or an extra `|---`) can turn the table back into lines of
-/// the preceding paragraph, so the incremental cache must hold its cut at the preceding block.
-fn unclosed_interrupting_table(src: &str, at: usize) -> bool {
-    if at == 0 {
-        return false;
-    }
-    let bytes = src.as_bytes();
-    let prev_end = if bytes[at - 1] == b'\n' && at >= 2 && bytes[at - 2] == b'\r' {
-        at - 2
-    } else {
-        at - 1
-    };
-    let prev_start = bytes[..prev_end]
-        .iter()
-        .rposition(|&b| matches!(b, b'\n' | b'\r'))
-        .map_or(0, |i| i + 1);
-    if bytes[prev_start..prev_end]
-        .iter()
-        .all(|&b| matches!(b, b' ' | b'\t'))
-    {
-        return false;
-    }
-    let Some(rel_hdr_eol) = bytes[at..].iter().position(|&b| matches!(b, b'\n' | b'\r')) else {
-        return true;
-    };
-    let mut delim_start = at + rel_hdr_eol + 1;
-    if bytes[at + rel_hdr_eol] == b'\r' && bytes.get(delim_start) == Some(&b'\n') {
-        delim_start += 1;
-    }
-    !bytes[delim_start..]
-        .iter()
-        .any(|&b| matches!(b, b'\n' | b'\r'))
 }
 
 /// What the source ends inside, from the last block-level start the walk met.
@@ -303,10 +267,18 @@ impl<'a> Walk<'a> {
         dialect: Dialect,
         footnotes: Option<&'a footnote::FootnoteNumbers>,
     ) -> Self {
+        // A footnote can come before the body in the source.
+        b.event_end = 0;
         Self { b, math, src, parse_src, dialect, skip: None, top_list_cut: None, top_list_loose: false, footnotes }
     }
 
     fn step(&mut self, ev: Event<'_>, range: Range<usize>, made: bool) {
+        let end = if matches!(ev, Event::Start(_)) { self.b.event_end } else { range.end };
+        self.read(ev, range, made);
+        self.b.event_end = end;
+    }
+
+    fn read(&mut self, ev: Event<'_>, range: Range<usize>, made: bool) {
         let Self { b, math, src, parse_src, dialect, skip, top_list_cut, top_list_loose, footnotes } = self;
         let (b, math) = (&mut **b, &mut **math);
         let (src, parse_src, dialect, footnotes) = (*src, *parse_src, *dialect, *footnotes);

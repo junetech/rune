@@ -1,0 +1,1 @@
+- Add `markdown::details_sections` to list collapsible sections in display order. Each `DetailsSection` includes the callback index, block path, summary text and source byte range. The function shares the renderer's parser cache and leaves rendering and default options unchanged.
