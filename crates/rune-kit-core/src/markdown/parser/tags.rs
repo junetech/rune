@@ -176,7 +176,7 @@ pub(super) fn start(
             b.inline = Some((InlineKind::Para, Inline::default(), Vec::new(), SpanMap::default()));
         }
         // A hidden HTML block still separates the text before and after it in a tight list.
-        Tag::HtmlBlock if dialect.hide_html_comments => b.flush_inline(),
+        Tag::HtmlBlock if dialect.hide_html_comments || dialect.html_images => b.flush_inline(),
         _ => {}
     }
 }
@@ -195,7 +195,7 @@ pub(super) fn end(
             }
             b.flush_inline();
         }
-        TagEnd::HtmlBlock if dialect.details || dialect.html_as_text => {
+        TagEnd::HtmlBlock if dialect.details || dialect.html_as_text || dialect.html_images => {
             if dialect.details { super::details::finish_summary(b, src, dialect, footnotes); }
             b.flush_inline();
         }

@@ -8,10 +8,13 @@
 
 use std::ops::Range;
 
+use rune_markdown::{Event, Tag, TagEnd};
+
 use super::super::{Block, Dialect, Inline};
 use super::builder::{Builder, Container, MAX_ELEMENT_DEPTH};
 use super::footnote::FootnoteNumbers;
 use super::map::{BlockMap, DetailsMeta, QuoteMeta, SpanMap};
+use super::text::push_html_text;
 use super::{Walk, math, parser_ext, strikethrough};
 
 /// Neutral prefix keeping a summary's leading `#`, `-`, `1.`, `>`, `---`, or raw HTML tag inline
@@ -24,6 +27,8 @@ struct RawPiece {
     raw_end: usize,
     src_start: usize,
     src_end: usize,
+    /// Original alt-text character encoded as a numeric character reference.
+    escaped: Option<char>,
 }
 
 /// Raw Markdown collected inside a `<summary>` from `Event::Html`, paired with byte ranges back to
@@ -32,6 +37,8 @@ struct RawPiece {
 pub(super) struct RawSummary {
     text: String,
     pieces: Vec<RawPiece>,
+    /// True while collecting the alt text of an HTML image.
+    in_image: bool,
 }
 
 impl RawSummary {
@@ -45,6 +52,7 @@ impl RawSummary {
         let linear = raw_end - raw_start == src_range.len();
         if let Some(last) = self.pieces.last_mut()
             && linear
+            && last.escaped.is_none()
             && last.raw_end == raw_start
             && last.src_end == src_range.start
             && last.raw_end - last.raw_start == last.src_end - last.src_start
@@ -58,7 +66,60 @@ impl RawSummary {
             raw_end,
             src_start: src_range.start,
             src_end: src_range.end,
+            escaped: None,
         });
+    }
+
+    /// Encode a literal character before parsing the summary as Markdown.
+    fn push_escaped(&mut self, c: char, src_range: Range<usize>) {
+        let raw_start = self.text.len();
+        self.text.push_str(&format!("&#{};", u32::from(c)));
+        self.pieces.push(RawPiece {
+            raw_start,
+            raw_end: self.text.len(),
+            src_start: src_range.start,
+            src_end: src_range.end,
+            escaped: Some(c),
+        });
+    }
+
+    /// Restore literal characters and their source ranges for the plain-text fallback.
+    fn unescaped(&self) -> Self {
+        let mut all = Self::default();
+        for p in &self.pieces {
+            let raw_start = all.text.len();
+            match p.escaped {
+                Some(c) => all.text.push(c),
+                None => all.text.push_str(&self.text[p.raw_start..p.raw_end]),
+            }
+            all.pieces.push(RawPiece { raw_start, raw_end: all.text.len(), ..p.clone() });
+        }
+        all
+    }
+
+    /// Collect image descriptions and the space that can follow an image in an HTML block.
+    fn push_image(&mut self, ev: &Event<'_>, range: &Range<usize>) -> bool {
+        match ev {
+            Event::Start(Tag::Image { .. }) => self.in_image = true,
+            Event::End(TagEnd::Image) => self.in_image = false,
+            // The space after an image.
+            Event::SoftBreak => self.push_escaped(' ', range.clone()),
+            Event::Text(t) if self.in_image => {
+                let linear = range.len() == t.len();
+                for (at, c) in t.char_indices() {
+                    let end = at + c.len_utf8();
+                    let source = if linear { range.start + at..range.start + end } else { range.clone() };
+                    // The summary is read as Markdown later. A space can stand for a line break.
+                    if c.is_ascii() && !c.is_ascii_alphanumeric() {
+                        self.push_escaped(c, source);
+                    } else {
+                        self.push(&t[at..end], source);
+                    }
+                }
+            }
+            _ => return false,
+        }
+        true
     }
 }
 
@@ -68,6 +129,12 @@ pub(super) enum SummaryBuf {
     Raw(RawSummary),
     /// Opened by `Event::InlineHtml`; inline Markdown events write directly into `Builder::inline`.
     Inline,
+}
+
+/// Collect the alt text of an image inside a raw `<summary>`.
+pub(super) fn push_summary_image(b: &mut Builder, ev: &Event<'_>, range: &Range<usize>) -> bool {
+    let Some(SummaryBuf::Raw(raw)) = b.in_summary.as_mut() else { return false };
+    raw.push_image(ev, range)
 }
 
 enum TagKind {
@@ -168,7 +235,7 @@ pub(super) fn find_tag_end(s: &str, from: usize) -> Option<usize> {
     None
 }
 
-fn contains_details_or_summary_tag(html: &str) -> bool {
+pub(super) fn contains_details_or_summary_tag(html: &str) -> bool {
     let mut pos = 0;
     while let Some(rel) = html[pos..].find('<') {
         let lt = pos + rel;
@@ -193,21 +260,30 @@ pub(super) fn handle_html(
     footnotes: Option<&FootnoteNumbers>,
 ) -> bool {
     let in_raw = matches!(b.in_summary, Some(SummaryBuf::Raw(_)));
+    // For CRLF the parser emits the LF separately. Skip it only if we hid the entire
+    // section-tag line. Literal blank lines (for example in <pre>) must survive.
+    if dialect.html_images && !in_raw && html == "\n"
+        && b.inline.as_ref().is_some_and(|inl| inl.1.text.ends_with('\n'))
+        && let Some(line) = src[..range.start].rsplit('\n').next()
+        && contains_details_or_summary_tag(line)
+    {
+        return true;
+    }
     if !in_raw && !contains_details_or_summary_tag(html) {
         return false;
     }
     let mut pos = 0;
     while pos < html.len() {
         let Some(rel) = html[pos..].find('<') else {
-            push_segment(b, src, html, range, pos..html.len());
+            push_segment(b, src, html, range, pos..html.len(), dialect);
             break;
         };
         let lt = pos + rel;
         if lt > pos {
-            push_segment(b, src, html, range, pos..lt);
+            push_segment(b, src, html, range, pos..lt, dialect);
         }
         let Some(gt) = find_tag_end(html, lt + 1) else {
-            push_segment(b, src, html, range, lt..html.len());
+            push_segment(b, src, html, range, lt..html.len(), dialect);
             break;
         };
         match classify_tag(&html[lt + 1..gt]) {
@@ -254,6 +330,8 @@ pub(super) fn handle_html(
                 // so `<summary>` treats them just like a paragraph.
                 if let Some(SummaryBuf::Raw(raw)) = b.in_summary.as_mut() {
                     push_html_slice(raw, src, html, range, lt..gt + 1);
+                } else if dialect.html_images && dialect.html_as_text && !in_section(b) {
+                    push_text(b, src, html, range, lt..gt + 1);
                 }
             }
         }
@@ -314,21 +392,65 @@ fn push_html_slice(
     raw.push(seg, html_range.clone());
 }
 
-fn push_segment(b: &mut Builder, src: &str, html: &str, html_range: &Range<usize>, seg_range: Range<usize>) {
+/// Whether the innermost open container is a section.
+fn in_section(b: &Builder) -> bool {
+    matches!(b.stack.last(), Some((Container::Quote(QuoteMeta::Details(_)), _, _)))
+}
+
+fn push_segment(
+    b: &mut Builder,
+    src: &str,
+    html: &str,
+    html_range: &Range<usize>,
+    seg_range: Range<usize>,
+    dialect: Dialect,
+) {
     if let Some(SummaryBuf::Raw(raw)) = b.in_summary.as_mut() {
         push_html_slice(raw, src, html, html_range, seg_range);
         return;
     }
+    if dialect.html_images {
+        if dialect.html_as_text || in_section(b) {
+            push_text(b, src, html, html_range, seg_range);
+        }
+        return;
+    }
     let trimmed = html[seg_range].trim();
-    if !trimmed.is_empty()
-        && matches!(b.stack.last(), Some((Container::Quote(QuoteMeta::Details(_)), _, _)))
-    {
+    if !trimmed.is_empty() && in_section(b) {
         let inl = b.inline();
         if !inl.1.text.is_empty() {
             inl.1.text.push(' ');
         }
         inl.1.text.push_str(trimmed);
     }
+}
+
+/// Adds text beside a section tag, with its line breaks and source ranges.
+fn push_text(b: &mut Builder, src: &str, html: &str, html_range: &Range<usize>, seg_range: Range<usize>) {
+    let before = b.inline.as_ref().and_then(|inl| inl.1.text.chars().next_back());
+    let mut seg = &html[seg_range.clone()];
+    if before.is_none() {
+        // Space after a tag does not start a paragraph.
+        seg = seg.trim_ascii_start();
+    }
+    // A line containing only hidden section tags must not add a second line break.
+    if seg.is_empty() || (before == Some('\n') && seg.trim_ascii().is_empty()) {
+        return;
+    }
+    let end = html_range.start + seg_range.end;
+    let own_range = end - seg.len()..end;
+    // If the parser changed the line, keep its full range.
+    let is_as_written = html_range.len() == html.len() && src.get(own_range.clone()) == Some(seg);
+    let range = if is_as_written { own_range } else { html_range.clone() };
+    // Keep words on either side of a hidden tag separate.
+    let is_joined = in_section(b)
+        && before.is_some_and(|c| !c.is_whitespace())
+        && !seg.starts_with(char::is_whitespace);
+    let inl = b.inline();
+    if is_joined {
+        inl.1.text.push(' ');
+    }
+    push_html_text(src, &mut inl.1.text, &mut inl.3, seg, range, '\n');
 }
 
 /// Drops `cut` leading bytes from `inl.text` and shifts spans, links, and `map` output ranges.
@@ -522,6 +644,16 @@ fn parse_raw_summary(
         return Some((inl, remapped));
     }
     // A multi-line summary whose continuation started a second block: keep its words verbatim.
+    let decoded;
+    let raw = if raw.pieces.iter().any(|p| p.escaped.is_some()) {
+        decoded = raw.unescaped();
+        &decoded
+    } else {
+        raw
+    };
+    let trimmed_start = raw.text.trim_start();
+    let lead = raw.text.len() - trimmed_start.len();
+    let trimmed = trimmed_start.trim_end();
     let mut plain_map = SpanMap::default();
     plain_map.push(0..trimmed.len(), 0..trimmed.len());
     let remapped = remap_span_map(&plain_map, &raw.pieces, lead, 0, orig_src, trimmed);

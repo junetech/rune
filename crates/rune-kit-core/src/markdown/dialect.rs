@@ -31,6 +31,7 @@ pub struct Dialect {
     pub(super) single_tilde: bool,
     pub(super) commonmark_list_interrupts: bool,
     pub(super) footnote_links: bool,
+    pub(super) html_images: bool,
 }
 
 impl Default for Dialect {
@@ -57,6 +58,7 @@ impl Dialect {
             single_tilde: false,
             commonmark_list_interrupts: false,
             footnote_links: false,
+            html_images: false,
         }
     }
 
@@ -152,6 +154,13 @@ impl Dialect {
     /// Requires [`Self::footnotes`]. See [`Markdown::footnote_links`].
     pub const fn footnote_links(mut self, on: bool) -> Self {
         self.footnote_links = on;
+        self
+    }
+
+    /// Shows HTML `<img>` and `<picture>` elements as images. Off by default.
+    /// See [`Markdown::html_images`].
+    pub const fn html_images(mut self, on: bool) -> Self {
+        self.html_images = on;
         self
     }
 }
@@ -338,6 +347,43 @@ impl Markdown {
     /// This rule does not affect later items in the same list.
     pub fn commonmark_list_interrupts(mut self, on: bool) -> Self {
         self.dialect.commonmark_list_interrupts = on;
+        self
+    }
+
+    /// Shows HTML `<img>` and `<picture>` elements as images after the parser splits the
+    /// document into blocks. Off by default. Other HTML still follows [`Self::html_as_text`]
+    /// and [`Self::details`].
+    ///
+    /// An image in a paragraph or HTML block gets its own block. A heading, table cell, link
+    /// or `<summary>` shows the alt text. [`Self::images`] receives the `src` of the `<img>`
+    /// unless a `<picture>` supplies a `<source>` with a `srcset`. In that case, use
+    /// [`HtmlPicture::parse`](super::HtmlPicture::parse) to read the sources and fallback URL.
+    /// Rune escapes URLs in the document that match its internal picture address format.
+    ///
+    /// An `<img>` needs a `src`. A `<picture>` accepts zero or more `<source>` elements followed
+    /// by one `<img>`. Rune can still display the `<img>` in an incomplete `<picture>`. It ignores
+    /// image tags in code and in HTML blocks that start with `<pre>`, `<script>`, `<style>` or
+    /// `<textarea>`.
+    ///
+    /// Rune hides matching `<a>`, `<center>`, `<div>`, `<figure>`, `<h1>` to `<h6>`, `<p>` and `<span>`
+    /// tags around an HTML image. Tags in different quotes, list items, table cells or footnotes
+    /// cannot form a pair. Rune strips indentation in HTML blocks with images or hidden tags.
+    ///
+    /// With [`Self::details`] enabled, text next to a `<details>` or `<summary>` tag keeps its
+    /// line breaks and source ranges. If [`Self::html_as_text`] is also enabled, Rune preserves
+    /// text next to unmatched `</details>`, `<summary>` and `</summary>` tags outside a section.
+    /// This applies even to HTML blocks without images.
+    ///
+    /// ```
+    /// # use rune_kit_core::markdown::{Block, Dialect, parse_with};
+    /// let dialect = Dialect::new().html_as_text(true).html_images(true);
+    /// let blocks = parse_with("> <p><img src=\"a.png\" alt=\"logo\"></p>\nnext", dialect);
+    /// let [Block::Quote(quote), Block::Para(next)] = blocks.as_slice() else { panic!() };
+    /// assert!(matches!(quote.as_slice(), [Block::Image { src, .. }] if src == "a.png"));
+    /// assert_eq!(next.text, "next");
+    /// ```
+    pub fn html_images(mut self, on: bool) -> Self {
+        self.dialect.html_images = on;
         self
     }
 }
