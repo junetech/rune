@@ -12,7 +12,7 @@ use super::super::{Block, Dialect, Inline, Options};
 use super::builder::{Builder, Container, MAX_ELEMENT_DEPTH};
 use super::footnote::FootnoteNumbers;
 use super::map::{BlockMap, DetailsMeta, QuoteMeta, SpanMap};
-use super::{Walk, math, parser_ext};
+use super::{Walk, math, parser_ext, strikethrough};
 
 /// Neutral prefix keeping a summary's leading `#`, `-`, `1.`, `>`, `---`, or raw HTML tag inline
 /// inside a single paragraph during sub-parsing.
@@ -148,7 +148,7 @@ fn classify_tag(inner: &str) -> TagKind {
     }
 }
 
-fn find_tag_end(s: &str, from: usize) -> Option<usize> {
+pub(super) fn find_tag_end(s: &str, from: usize) -> Option<usize> {
     let bytes = s.as_bytes();
     let mut i = from;
     let mut quote = 0u8;
@@ -489,7 +489,7 @@ fn parse_raw_summary(
     buf.push_str(trimmed);
 
     let sub_dialect = Dialect { details: false, alerts: false, ..dialect };
-    let mut opts = Options::ENABLE_STRIKETHROUGH;
+    let mut opts = strikethrough(sub_dialect);
     if sub_dialect.footnotes {
         opts |= Options::ENABLE_FOOTNOTES;
     }

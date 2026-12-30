@@ -4,8 +4,8 @@ use std::cell::{Cell, RefCell};
 
 use rune_core::rest_hooks::{register_thread_rest_hook, register_thread_trim_hook};
 
-use super::super::{Block, Dialect, Event, Options, Tag, TagEnd, interrupt, stream};
-use super::{MAX_TABLE_COLUMNS, ParsedDoc, Scope, Tail, parse_doc_tail, parser_ext};
+use super::super::{Block, Dialect, Event, Tag, TagEnd, interrupt, stream};
+use super::{MAX_TABLE_COLUMNS, ParsedDoc, Scope, Tail, hide_comments, options, parse_doc_tail, parser_ext};
 
 /// Nesting ceiling below `MAX_ELEMENT_DEPTH` (511) and `MAX_UNGUARDED_LAYOUT_DEPTH` (770) where
 /// [`probe_doc_tail`] cannot hit quote/list flattening; deeper inputs fall back to [`parse_doc_tail`].
@@ -180,16 +180,16 @@ pub(in crate::markdown) fn probe_doc_tail(src: &str, dialect: Dialect) -> (Tail,
     {
         return fallback_probe_doc_tail(src, dialect);
     }
-    let mut opts = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS;
-    if dialect.alerts { opts |= Options::ENABLE_ALERTS; }
-    let parser = parser_ext(src, opts);
+    // Without a definition, a footnote reference is text either way.
+    let parser = parser_ext(src, options(Dialect { footnotes: false, ..dialect }));
     let has_ref_def = parser.reference_definitions().iter().next().is_some();
     let probed = with_probe_scratch(|scratch| {
         let mut p = Probe {
             stack: &mut scratch.stack, inline: None, image_dests: &mut scratch.image_dests, root_last: RootLast::Other, in_code: false,
         };
         let (mut last_root_para_start, mut tail, mut skip_cell) = (None, Tail::None, false);
-        for (ev, range) in interrupt::list_interrupts(src, parser.into_offset_iter()) {
+        let events = hide_comments(src, parser.into_offset_iter(), dialect);
+        for (ev, range) in interrupt::list_interrupts(src, events, dialect) {
             if skip_cell {
                 match ev {
                     Event::End(TagEnd::TableCell) => { skip_cell = false; continue; }

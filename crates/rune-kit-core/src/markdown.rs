@@ -130,7 +130,7 @@ use builder::VisibleBlocksWire;
 use links::{CodeLink, LinkHelp, LinkLook, LinkRing, LinkTargets, LinkWire};
 #[cfg(test)]
 use memo::{block_builds, reset_block_builds};
-pub use parser::{parse, parse_with};
+pub use parser::{html_comments, parse, parse_with};
 
 use autolink::autolink_inline;
 #[cfg(test)]
@@ -476,7 +476,14 @@ impl Markdown {
             || self.link_favicon.is_some()
             || self.link_mark.is_some()
             || self.word_at.is_some();
-        let Dialect { autolink, autolink_code, hard_breaks, html_as_text, html_breaks, math_allow_suffix, alerts, details, footnotes } = self.dialect;
+        let Dialect {
+            autolink, autolink_code, hard_breaks, html_as_text, html_breaks, math_allow_suffix, alerts, details, footnotes,
+            hide_html_comments, single_tilde, commonmark_list_interrupts,
+        } = self.dialect;
+        // Bits 5 to 7 of the last word, below `word_break`.
+        let reading = (u64::from(hide_html_comments) << 5)
+            | (u64::from(single_tilde) << 6)
+            | (u64::from(commonmark_list_interrupts) << 7);
         let reveal_unit = match self.reveal_unit {
             rune::RevealUnit::Word => 0u32,
             rune::RevealUnit::Grapheme => 1u32,
@@ -523,7 +530,7 @@ impl Markdown {
             style_digest.1,
             renderer_gen,
             (u64::from(self.reveal.to_bits()) << 32) | u64::from(flags),
-            u64::from(alerts) | (u64::from(details) << 1) | (u64::from(html_breaks) << 2) | (u64::from(footnotes) << 3) | (u64::from(self.drag_selection) << 4) | (u64::from(self.word_break as u8) << 8),
+            u64::from(alerts) | (u64::from(details) << 1) | (u64::from(html_breaks) << 2) | (u64::from(footnotes) << 3) | (u64::from(self.drag_selection) << 4) | reading | (u64::from(self.word_break as u8) << 8),
         ];
         let mut buf = [0u8; 64];
         for (chunk, word) in buf.chunks_exact_mut(8).zip(words) {
@@ -687,6 +694,7 @@ impl Markdown {
             (!copy_html && (!sel.text().is_empty() || sel.truncated())).then(|| sel.text().to_owned())
         };
         let copy_with = if self.selectable { self.copy_source_with.clone() } else { None };
+        let dialect = self.dialect;
         let root = if copy_src.is_some() || copy_with.is_some() {
             let names = if chunked || (virtual_blocks && keys.is_empty()) {
                 Vec::new()
@@ -707,7 +715,7 @@ impl Markdown {
                         .or_else(|| {
                             copy_src
                                 .as_ref()
-                                .and_then(|cs| cs.with_str(|s| source_copy(s, &starts_copy, &names, false, true, sel)))
+                                .and_then(|cs| cs.with_str(|s| source_copy(s, &starts_copy, &names, false, true, sel, dialect)))
                         })
                         .or_else(|| plain_fallback(sel))
                 })
@@ -720,7 +728,7 @@ impl Markdown {
                         .or_else(|| {
                             copy_src
                                 .as_ref()
-                                .and_then(|cs| cs.with_str(|s| source_copy(s, &starts, &names, chunked, false, sel)))
+                                .and_then(|cs| cs.with_str(|s| source_copy(s, &starts, &names, chunked, false, sel, dialect)))
                         })
                         .or_else(|| plain_fallback(sel))
                 })
@@ -742,6 +750,8 @@ impl Markdown {
 mod block_window_tests;
 #[cfg(test)]
 mod details_tests;
+#[cfg(test)]
+mod dialect_tests;
 #[cfg(test)]
 mod growth_window_tests;
 #[cfg(test)]
