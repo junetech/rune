@@ -372,7 +372,7 @@ fn map_cut(edits: &[AppliedEdit], raw: &str, t_at: usize, transformed_len: usize
     (raw_at <= raw.len() && raw_at > 0 && raw.as_bytes()[raw_at - 1] == b'\n').then_some(raw_at)
 }
 
-/// Remaps every [`SpanMap`] inside `root` iteratively (`O(1)` call stack at deep nesting).
+/// Remaps every [`SpanMap`] and `<details>` source range inside `root` iteratively (`O(1)` call stack at deep nesting).
 fn remap_block_map_in_place(
     root: &mut BlockMap,
     edits: &[AppliedEdit],
@@ -396,7 +396,12 @@ fn remap_block_map_in_place(
                     }
                 }
             }
-            BlockMap::Quote(inner, _) => {
+            BlockMap::Quote(inner, meta) => {
+                if let Some(source) = meta.source_mut() {
+                    let start = map_point_start(edits, source.start.min(transformed_len), raw_len);
+                    let end = map_point_end(edits, source.end.min(transformed_len), raw_len);
+                    *source = base_raw + start..base_raw + end;
+                }
                 for child in inner {
                     stack.push(child);
                 }

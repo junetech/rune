@@ -272,6 +272,16 @@ pub(super) fn handle_html(
     if !in_raw && !contains_details_or_summary_tag(html) {
         return false;
     }
+    // Compare once per chunk, even when many sections share a line. If the parser removed
+    // a line prefix or comment, keep the whole source range rather than guessing offsets.
+    let verbatim = src.get(range.clone()) == Some(html);
+    let tag_source = |tag: Range<usize>| {
+        if verbatim {
+            range.start + tag.start..range.start + tag.end
+        } else {
+            range.clone()
+        }
+    };
     let mut pos = 0;
     while pos < html.len() {
         let Some(rel) = html[pos..].find('<') else {
@@ -298,6 +308,7 @@ pub(super) fn handle_html(
                         has_summary: false,
                         open_attr,
                         unclosed: false,
+                        source: tag_source(lt..gt + 1),
                     }));
                     b.stack.push((Container::Quote(meta), Vec::new(), Vec::new()));
                 }
@@ -321,7 +332,8 @@ pub(super) fn handle_html(
             TagKind::CloseDetails => {
                 finish_summary(b, src, dialect, footnotes);
                 b.flush_inline();
-                if matches!(b.stack.last(), Some((Container::Quote(QuoteMeta::Details(_)), _, _))) {
+                if let Some((Container::Quote(QuoteMeta::Details(d)), _, _)) = b.stack.last_mut() {
+                    d.source.end = tag_source(lt..gt + 1).end;
                     b.pop_container();
                 }
             }

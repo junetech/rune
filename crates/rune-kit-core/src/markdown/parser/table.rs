@@ -4,6 +4,42 @@ use super::super::*;
 use super::builder::MAX_TABLE_COLUMNS;
 use super::{BlockMap, SpanMap, parse_doc_with};
 
+/// True when a top-level table starting at `at` directly follows a non-blank line and its
+/// delimiter row has not yet ended with `\n` or `\r`. While the delimiter line is still open at
+/// EOF, appending text (for example `x` or an extra `|---`) can turn the table back into lines of
+/// the preceding paragraph, so the incremental cache must hold its cut at the preceding block.
+pub(super) fn unclosed_interrupting_table(src: &str, at: usize) -> bool {
+    if at == 0 {
+        return false;
+    }
+    let bytes = src.as_bytes();
+    let prev_end = if bytes[at - 1] == b'\n' && at >= 2 && bytes[at - 2] == b'\r' {
+        at - 2
+    } else {
+        at - 1
+    };
+    let prev_start = bytes[..prev_end]
+        .iter()
+        .rposition(|&b| matches!(b, b'\n' | b'\r'))
+        .map_or(0, |i| i + 1);
+    if bytes[prev_start..prev_end]
+        .iter()
+        .all(|&b| matches!(b, b' ' | b'\t'))
+    {
+        return false;
+    }
+    let Some(rel_hdr_eol) = bytes[at..].iter().position(|&b| matches!(b, b'\n' | b'\r')) else {
+        return true;
+    };
+    let mut delim_start = at + rel_hdr_eol + 1;
+    if bytes[at + rel_hdr_eol] == b'\r' && bytes.get(delim_start) == Some(&b'\n') {
+        delim_start += 1;
+    }
+    !bytes[delim_start..]
+        .iter()
+        .any(|&b| matches!(b, b'\n' | b'\r'))
+}
+
 /// The header (and partial delimiter row) of a table still streaming in, from the source of the
 /// document's last paragraph: `| a | b |` alone, or followed by a delimiter row in progress.
 pub(super) fn pending_table(src: &str, base_offset: usize, dialect: Dialect) -> Option<(Table, BlockMap)> {

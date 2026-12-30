@@ -131,6 +131,8 @@ pub(super) struct Builder {
     pub(super) skip_cell: bool,
     pub(super) tail: Tail,
     pub(super) next_details: usize,
+    /// End of the last event other than a start tag, which may span the entire element.
+    pub(super) event_end: usize,
     pub(super) in_summary: Option<super::details::SummaryBuf>,
     pub(super) keep_inline_images: bool,
     /// The references drawn as links so far.
@@ -162,6 +164,7 @@ impl Builder {
             skip_cell: false,
             tail: Tail::None,
             next_details: 0,
+            event_end: 0,
             in_summary: None,
             keep_inline_images: false,
             references: super::footnote::References::default(),
@@ -388,7 +391,13 @@ impl Builder {
             Container::List { ordered, start, items, item_maps } => {
                 self.push(Block::List { start: ordered.then_some(start), items }, BlockMap::List(item_maps));
             }
-            Container::Quote(alert) => self.push(Block::Quote(blocks), BlockMap::Quote(maps, alert)),
+            Container::Quote(mut meta) => {
+                // Preserve the end of an explicit closing tag.
+                if let Some(source) = meta.source_mut() {
+                    source.end = source.end.max(self.event_end);
+                }
+                self.push(Block::Quote(blocks), BlockMap::Quote(maps, meta));
+            }
             Container::Table(tc) => {
                 let TableContainer { table: mut t, mut cells, head, mut rows, mut cell_maps, .. } = *tc;
                 if !cells.is_empty() {
