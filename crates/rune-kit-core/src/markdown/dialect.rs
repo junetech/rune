@@ -27,6 +27,9 @@ pub struct Dialect {
     pub(super) alerts: bool,
     pub(super) details: bool,
     pub(super) footnotes: bool,
+    pub(super) hide_html_comments: bool,
+    pub(super) single_tilde: bool,
+    pub(super) commonmark_list_interrupts: bool,
 }
 
 impl Default for Dialect {
@@ -49,6 +52,9 @@ impl Dialect {
             alerts: false,
             details: false,
             footnotes: false,
+            hide_html_comments: false,
+            single_tilde: false,
+            commonmark_list_interrupts: false,
         }
     }
 
@@ -116,6 +122,27 @@ impl Dialect {
     /// default; see [`Markdown::footnotes`]).
     pub const fn footnotes(mut self, on: bool) -> Self {
         self.footnotes = on;
+        self
+    }
+
+    /// Hides HTML comments even when [`Self::html_as_text`] shows other HTML.
+    /// Off by default. See [`Markdown::hide_html_comments`].
+    pub const fn hide_html_comments(mut self, on: bool) -> Self {
+        self.hide_html_comments = on;
+        self
+    }
+
+    /// Enables strikethrough with a single tilde on each side. Off by default.
+    /// See [`Markdown::single_tilde`].
+    pub const fn single_tilde(mut self, on: bool) -> Self {
+        self.single_tilde = on;
+        self
+    }
+
+    /// Applies the CommonMark rule for ordered lists that interrupt a paragraph.
+    /// Off by default. See [`Markdown::commonmark_list_interrupts`].
+    pub const fn commonmark_list_interrupts(mut self, on: bool) -> Self {
+        self.commonmark_list_interrupts = on;
         self
     }
 }
@@ -241,6 +268,47 @@ impl Markdown {
     /// followed by any unreferenced definitions in source order.
     pub fn footnotes(mut self, on: bool) -> Self {
         self.dialect.footnotes = on;
+        self
+    }
+
+    /// Hides HTML comments (`<!-- … -->`) after the parser splits the document into blocks.
+    /// Off by default. [`Self::html_as_text`] and [`Self::details`] still control other HTML.
+    ///
+    /// A hidden comment can separate two lists or end a footnote. A `<details>` tag inside
+    /// the comment cannot open a section. This option leaves unclosed comments and comments
+    /// in code intact. It also skips HTML blocks that start with `<pre>`, `<script>`, `<style>`
+    /// or `<textarea>`.
+    ///
+    /// ```
+    /// # use rune_kit_core::markdown::{Block, Dialect, parse_with};
+    /// let dialect = Dialect::new().html_as_text(true).hide_html_comments(true);
+    /// let blocks = parse_with("- a\n<!-- -->\n- b", dialect);
+    /// assert!(matches!(blocks.as_slice(), [Block::List { .. }, Block::List { .. }]));
+    /// ```
+    pub fn hide_html_comments(mut self, on: bool) -> Self {
+        self.dialect.hide_html_comments = on;
+        self
+    }
+
+    /// Enables strikethrough for both `~text~` and `~~text~~`. By default, only `~~text~~` works.
+    ///
+    /// With this option on, `10~20, 30~40` strikes out `20, 30`. Use `\~` for a literal tilde.
+    /// Three or more consecutive tildes do not mark strikethrough. Tildes in code, math and
+    /// the `[~]` task marker keep their original meaning. During [streaming](Self::streaming),
+    /// strikethrough starts when the closing tilde arrives.
+    pub fn single_tilde(mut self, on: bool) -> Self {
+        self.dialect.single_tilde = on;
+        self
+    }
+
+    /// Allows an ordered list to interrupt a paragraph only if it starts at 1, as in CommonMark.
+    /// By default, Rune also accepts other starting numbers.
+    ///
+    /// With this option on, `Total\n14. more` stays in one paragraph. In `Total\n1. more`,
+    /// the second line starts a list. Lists after a blank line can start at any number.
+    /// This rule does not affect later items in the same list.
+    pub fn commonmark_list_interrupts(mut self, on: bool) -> Self {
+        self.dialect.commonmark_list_interrupts = on;
         self
     }
 }

@@ -276,7 +276,8 @@ impl Renderer<'_> {
         }
         let Dialect {
             autolink, autolink_code, hard_breaks, html_as_text, html_breaks,
-            math_allow_suffix, alerts, details, footnotes,
+            math_allow_suffix, alerts, details, footnotes, hide_html_comments, single_tilde,
+            commonmark_list_interrupts,
         } = stream.dialect;
         let flags = u16::from(autolink)
             | (u16::from(autolink_code) << 1)
@@ -287,7 +288,10 @@ impl Renderer<'_> {
             | (u16::from(alerts) << 6)
             | (u16::from(details) << 7)
             | (u16::from(html_breaks) << 8)
-            | (u16::from(footnotes) << 9);
+            | (u16::from(footnotes) << 9)
+            | (u16::from(hide_html_comments) << 10)
+            | (u16::from(single_tilde) << 11)
+            | (u16::from(commonmark_list_interrupts) << 12);
         Some(crate::syntax::VerifiedSyntaxStream {
             source_id: stream.source_id,
             epoch: stream.epoch,

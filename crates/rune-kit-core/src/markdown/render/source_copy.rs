@@ -5,7 +5,11 @@
 use std::fmt::Write as _;
 use std::ops::Range;
 
-use rune_markdown::{Event, Options, Tag, TagEnd};
+use rune_markdown::{Event, Tag, TagEnd};
+
+use super::super::Dialect;
+use super::super::interrupt::list_interrupts;
+use super::super::parser::{hide_comments, options, parser_ext};
 
 enum SrcNode {
     List(Vec<SrcItem>),
@@ -41,14 +45,24 @@ fn push_node(stack: &mut [Frame], node: SrcNode) {
 }
 
 /// Parses a single top-level block's Markdown source into its list/quote container tree with
-/// exact item byte ranges (using the same `Options` and `list_interrupts` as `parser.rs`).
-fn parse_block_tree(src: &str) -> Vec<SrcNode> {
-    let opts = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS;
-    let events = super::super::interrupt::list_interrupts(src, super::super::parser::parser_ext(src, opts).into_offset_iter());
+/// exact item byte ranges (using the same list and comment rules as `parser.rs`).
+fn parse_block_tree(src: &str, dialect: Dialect) -> Vec<SrcNode> {
+    // Treat alert and footnote markers as text. We only need lists and quotes.
+    let opts = options(Dialect { alerts: false, footnotes: false, ..dialect });
+    let events = hide_comments(src, parser_ext(src, opts).into_offset_iter(), dialect);
+    let mut events = list_interrupts(src, events, dialect).peekable();
     let mut stack = vec![Frame::Root(Vec::new())];
     let mut in_leaf: usize = 0;
-    for (ev, range) in events {
+    while let Some((ev, range)) = events.next() {
         match ev {
+            // A comment-only block separates items but occupies no position on screen.
+            Event::Start(Tag::HtmlBlock)
+                if dialect.hide_html_comments
+                    && in_leaf == 0
+                    && events.next_if(|(ev, _)| matches!(ev, Event::End(TagEnd::HtmlBlock))).is_some() =>
+            {
+                flush_item_inline(&mut stack);
+            }
             Event::Start(Tag::Paragraph | Tag::Heading { .. } | Tag::CodeBlock(_) | Tag::Table(_) | Tag::HtmlBlock) => {
                 if in_leaf == 0 {
                     flush_item_inline(&mut stack);
@@ -236,6 +250,7 @@ pub(in crate::markdown) fn source_copy(
     chunked: bool,
     windowed: bool,
     sel: &rune::TextSelection,
+    dialect: Dialect,
 ) -> Option<String> {
     // The longest key that is the path or its first segments: an app's key may hold a `/`.
     let block_of = |path: &str| {
@@ -290,7 +305,7 @@ pub(in crate::markdown) fn source_copy(
         let start = *starts.get(first)?;
         let end = starts.get(last + 1).copied().unwrap_or(src.len());
         let block_src = src.get(start..end)?;
-        let tree = parse_block_tree(block_src);
+        let tree = parse_block_tree(block_src, dialect);
         let root = tree.first()?;
         return slice_within_node(block_src, root, base_prefix, sel);
     }

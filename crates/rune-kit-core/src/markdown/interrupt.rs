@@ -2,13 +2,15 @@
 //! starts at 1 interrupt a paragraph, so `**More juice**\n4. Hash ripple.` is one paragraph with
 //! "4." mid-line. Models write lists that way, numbering on from an earlier list, so here a line
 //! inside a paragraph that opens with `N. ` ends the paragraph and starts (or continues) a list.
-//! Source ranges are kept as written.
+//! Source ranges are kept as written. [`Dialect::commonmark_list_interrupts`] turns this off.
 
 use std::collections::VecDeque;
 use std::iter::Peekable;
 use std::ops::Range;
 
 use rune_markdown::{Event, Tag, TagEnd};
+
+use super::Dialect;
 
 type Ev<'a> = (Event<'a>, Range<usize>);
 
@@ -25,6 +27,8 @@ enum ItemState {
 pub(super) struct ListInterrupts<'a, I: Iterator<Item = Ev<'a>>> {
     src: &'a str,
     inner: Peekable<I>,
+    /// The events pass through as CommonMark reads them.
+    commonmark: bool,
     queue: VecDeque<Ev<'a>>,
     para: bool,
     /// Emphasis, links and images open in the paragraph or tight item; a list can't start inside one.
@@ -37,10 +41,15 @@ pub(super) struct ListInterrupts<'a, I: Iterator<Item = Ev<'a>>> {
     made: bool,
 }
 
-pub(super) fn list_interrupts<'a, I: Iterator<Item = Ev<'a>>>(src: &'a str, inner: I) -> ListInterrupts<'a, I> {
+pub(super) fn list_interrupts<'a, I: Iterator<Item = Ev<'a>>>(
+    src: &'a str,
+    inner: I,
+    dialect: Dialect,
+) -> ListInterrupts<'a, I> {
     ListInterrupts {
         src,
         inner: inner.peekable(),
+        commonmark: dialect.commonmark_list_interrupts,
         queue: VecDeque::new(),
         para: false,
         depth: 0,
@@ -54,6 +63,9 @@ impl<'a, I: Iterator<Item = Ev<'a>>> Iterator for ListInterrupts<'a, I> {
     type Item = Ev<'a>;
 
     fn next(&mut self) -> Option<Ev<'a>> {
+        if self.commonmark {
+            return self.inner.next();
+        }
         self.made = true;
         if let Some(ev) = self.queue.pop_front() {
             return Some(ev);

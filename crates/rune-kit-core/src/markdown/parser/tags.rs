@@ -167,6 +167,8 @@ pub(super) fn start(
             b.flush_inline();
             b.inline = Some((InlineKind::Para, Inline::default(), Vec::new(), SpanMap::default()));
         }
+        // A hidden HTML block still separates the text before and after it in a tight list.
+        Tag::HtmlBlock if dialect.hide_html_comments => b.flush_inline(),
         _ => {}
     }
 }

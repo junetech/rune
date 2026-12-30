@@ -4,12 +4,14 @@
 use super::*;
 
 mod builder;
+mod comments;
 mod details;
 mod footnote;
 mod map;
 mod math;
 mod probe;
 mod table;
+mod task_box;
 mod tags;
 mod text;
 
@@ -18,6 +20,8 @@ use map::{code_span_content_range, map_code_span};
 use table::pending_table;
 use text::{is_html_break, push_html_text, push_inline_html, push_plain_inline_text, should_break_before_code};
 
+pub use comments::html_comments;
+pub(super) use comments::hide_comments;
 pub(super) use builder::{MAX_TABLE_COLUMNS, MAX_TABLE_PARSED_CELLS, build_deep_tail, line_indent_cols};
 pub(super) use map::{BlockMap, DetailsMeta, QuoteMeta, SpanMap};
 #[cfg(test)]
@@ -38,11 +42,23 @@ pub(super) fn parser_ext(src: &str, opts: Options) -> Parser<'_> {
     // wide tables while preserving interior empty cells.
     Parser::new_ext_with_max_block_depth(
         src,
-        opts | Options::NO_TABLE_CELL_PADDING
-            | Options::TABLES_INTERRUPT_PARAGRAPH
-            | Options::STRIKETHROUGH_DOUBLE_TILDE,
+        opts | Options::NO_TABLE_CELL_PADDING | Options::TABLES_INTERRUPT_PARAGRAPH,
         PARSER_MAX_BLOCK_DEPTH,
     )
+}
+
+/// Select the tilde delimiters for this dialect.
+fn strikethrough(dialect: Dialect) -> Options {
+    let double = if dialect.single_tilde { Options::empty() } else { Options::STRIKETHROUGH_DOUBLE_TILDE };
+    Options::ENABLE_STRIKETHROUGH | double
+}
+
+/// Build the parser options for a complete document.
+pub(super) fn options(dialect: Dialect) -> Options {
+    let mut opts = strikethrough(dialect) | Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS;
+    if dialect.alerts { opts |= Options::ENABLE_ALERTS; }
+    if dialect.footnotes { opts |= Options::ENABLE_FOOTNOTES; }
+    opts
 }
 
 /// True when a top-level table starting at `at` directly follows a non-blank line and its
@@ -610,14 +626,13 @@ pub(super) fn parse_doc_tail(src: &str, dialect: Dialect) -> (ParsedDoc, Tail, b
     #[cfg(test)]
     PARSED_BYTES.with(|n| n.set(n.get() + src.len()));
     let mut b = Builder::new(dialect.autolink, dialect.autolink_code);
-    let mut opts = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS;
-    if dialect.alerts { opts |= Options::ENABLE_ALERTS; }
-    if dialect.footnotes { opts |= Options::ENABLE_FOOTNOTES; }
+    let opts = options(dialect);
     let (parse_src, mut math) = math::Math::prepare(src, opts, dialect.math_allow_suffix);
     let parse_src: &str = &parse_src;
     let parser = parser_ext(parse_src, opts);
     let mut has_ref_def = parser.reference_definitions().iter().next().is_some();
-    let mut events = super::interrupt::list_interrupts(parse_src, parser.into_offset_iter());
+    let events = hide_comments(src, parser.into_offset_iter(), dialect);
+    let mut events = super::interrupt::list_interrupts(parse_src, events, dialect);
     let mut footnote_plan = None;
     if dialect.footnotes && footnote::may_have_footnote_def(parse_src) {
         let mut raw = Vec::new();
@@ -690,13 +705,11 @@ pub(super) fn has_ordered_list(blocks: &[Block]) -> bool {
 /// Parses the written ordinal of each list item in `src` in document order, matching the `tasks`
 /// slot ordering of [`parse_doc_tail`] when no past-bound flattening occurred.
 pub(super) fn written_list_numbers(src: &str, dialect: Dialect) -> Vec<Option<u64>> {
-    let mut opts = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS;
-    if dialect.alerts { opts |= Options::ENABLE_ALERTS; }
-    if dialect.footnotes { opts |= Options::ENABLE_FOOTNOTES; }
+    let opts = options(dialect);
     let (parse_src, _math) = math::Math::prepare(src, opts, dialect.math_allow_suffix);
     let parse_src: &str = &parse_src;
     let parser = parser_ext(parse_src, opts);
-    let mut events = super::interrupt::list_interrupts(parse_src, parser.into_offset_iter());
+    let mut events = super::interrupt::list_interrupts(parse_src, parser.into_offset_iter(), dialect);
     let mut out = Vec::new();
     if dialect.footnotes && footnote::may_have_footnote_def(parse_src) {
         let mut raw = Vec::new();

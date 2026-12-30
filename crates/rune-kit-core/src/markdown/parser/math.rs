@@ -25,6 +25,7 @@ use rune_markdown::LinkType;
 
 use super::super::*;
 use super::builder::{Builder, Fence};
+use super::task_box::mask_boxes;
 use super::{SpanMap, Tail};
 use display::mask_display_blocks;
 
@@ -56,12 +57,13 @@ pub(super) struct Math {
 
 impl Math {
     /// Prepares `src` for parsing: masks any closed multi-line display equations (preserving all
-    /// byte offsets) and finds all display and inline math ranges.
+    /// byte offsets) and `[~]` boxes ([`mask_boxes`]), and finds all display and inline math ranges.
     pub(super) fn prepare<'a>(src: &'a str, opts: Options, allow_suffix: bool) -> (Cow<'a, str>, Math) {
         if !super::super::renderers::may_have_inline_math(src) {
-            return (Cow::Borrowed(src), Math::default());
+            return (mask_boxes(Cow::Borrowed(src), opts), Math::default());
         }
         let (parse_src, mut blocks, open_display_from) = mask_display_blocks(src, opts);
+        let parse_src = mask_boxes(parse_src, opts);
         let (mut found, mut code) = (Found::default(), 0usize);
         for (ev, r) in super::parser_ext(&parse_src, opts).into_offset_iter() {
             let inline = match &ev {
