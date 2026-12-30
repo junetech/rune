@@ -601,6 +601,36 @@ fn normalize_code_span<'a>(segs: &SegMap<'a, '_>, mut start: usize, mut end: usi
     Cow::Owned(out)
 }
 
+/// Replace a bracketed label with a reference if the footnote exists.
+/// Keep any preceding `!` as a separate text token.
+fn push_footnote_ref<'a>(
+    segs: &SegMap<'a, '_>,
+    bracket: &BracketEntry,
+    close_pos: usize,
+    ctx: &InlineCtx<'a, '_>,
+    scratch: &mut ParseScratch<'a>,
+) -> bool {
+    let raw = &segs.as_str()[bracket.buf_end..close_pos];
+    let Some(label) = extract_footnote_label(raw) else { return false };
+    if !normalize_label_into(label, &mut scratch.label_buf)
+        || !ctx.footnotes.contains(scratch.label_buf.as_str())
+    {
+        return false;
+    }
+    let cow = segs.to_cow(bracket.buf_end + 1, close_pos);
+    // The `[` is the last byte of either opening bracket.
+    let start = bracket.buf_end - 1;
+    let range = segs.span(start, close_pos + 1);
+    let idx = push_arena(&mut scratch.strings, cow);
+    scratch.toks.truncate(bracket.tok_idx);
+    if start > bracket.buf_start {
+        scratch.toks.push(Tok::Text(bracket.buf_start..start));
+    }
+    scratch.toks.push(Tok::FootnoteRef(idx, range));
+    scratch.delims.remove_above(bracket.delim_bottom);
+    true
+}
+
 fn handle_close_bracket<'a>(
     segs: &SegMap<'a, '_>,
     end: usize,
@@ -628,20 +658,9 @@ fn handle_close_bracket<'a>(
         && ctx.options.contains(Options::ENABLE_FOOTNOTES)
         && !ctx.footnotes.is_empty()
         && bytes.get(after) != Some(&b'(')
+        && push_footnote_ref(segs, &bracket, close_pos, ctx, scratch)
     {
-        let raw = &buf[bracket.buf_end..close_pos];
-        if let Some(label) = extract_footnote_label(raw)
-            && normalize_label_into(label, &mut scratch.label_buf)
-            && ctx.footnotes.contains(scratch.label_buf.as_str())
-        {
-            let cow = segs.to_cow(bracket.buf_end + 1, close_pos);
-            let range = segs.span(bracket.buf_start, after);
-            let idx = push_arena(&mut scratch.strings, cow);
-            scratch.toks[bracket.tok_idx] = Tok::FootnoteRef(idx, range);
-            scratch.toks.truncate(bracket.tok_idx + 1);
-            scratch.delims.remove_above(bracket.delim_bottom);
-            return after;
-        }
+        return after;
     }
 
     let mut matched: Option<(LinkType, Cow<'a, str>, Cow<'a, str>, Cow<'a, str>, usize)> = None;
@@ -711,6 +730,13 @@ fn handle_close_bracket<'a>(
     }
 
     let Some((link_type, dest_url, title, id, end_pos)) = matched else {
+        // No image matched, so the `!` before a footnote reference is text.
+        if bracket.is_image
+            && ctx.options.contains(Options::ENABLE_FOOTNOTES | Options::FOOTNOTES_AFTER_EXCLAMATION)
+            && push_footnote_ref(segs, &bracket, close_pos, ctx, scratch)
+        {
+            return after;
+        }
         scratch.toks.push(Tok::Text(close_pos..after));
         return after;
     };

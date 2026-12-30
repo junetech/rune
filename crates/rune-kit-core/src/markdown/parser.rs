@@ -21,6 +21,7 @@ use table::pending_table;
 use text::{is_html_break, push_html_text, push_inline_html, push_plain_inline_text, should_break_before_code};
 
 pub use comments::html_comments;
+pub use footnote::FootnoteLink;
 pub(super) use comments::hide_comments;
 pub(super) use builder::{MAX_TABLE_COLUMNS, MAX_TABLE_PARSED_CELLS, build_deep_tail, line_indent_cols};
 pub(super) use map::{BlockMap, DetailsMeta, QuoteMeta, SpanMap};
@@ -53,11 +54,17 @@ fn strikethrough(dialect: Dialect) -> Options {
     Options::ENABLE_STRIKETHROUGH | double
 }
 
+/// Parser options for footnotes in this dialect.
+fn footnotes(dialect: Dialect) -> Options {
+    let linked = if dialect.footnote_links { Options::FOOTNOTES_AFTER_EXCLAMATION } else { Options::empty() };
+    Options::ENABLE_FOOTNOTES | linked
+}
+
 /// Build the parser options for a complete document.
 pub(super) fn options(dialect: Dialect) -> Options {
     let mut opts = strikethrough(dialect) | Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS;
     if dialect.alerts { opts |= Options::ENABLE_ALERTS; }
-    if dialect.footnotes { opts |= Options::ENABLE_FOOTNOTES; }
+    if dialect.footnotes { opts |= footnotes(dialect); }
     opts
 }
 
@@ -483,10 +490,19 @@ impl<'a> Walk<'a> {
             }
             Event::FootnoteReference(label) if dialect.footnotes && b.code.is_none() => {
                 if let Some(num) = footnotes.and_then(|nums| nums.get(&label)) {
+                    // Skip nested links, image descriptions and references inside formulas.
+                    let is_linked = dialect.footnote_links
+                        && !b.in_link()
+                        && b.image_starts.is_empty()
+                        && !math.covers(&range);
+                    let link = is_linked.then(|| b.references.add(num));
                     let inl = b.inline();
                     let start = inl.1.text.len();
                     footnote::push_superscript(&mut inl.1.text, num);
                     inl.3.push_raw(range, start..inl.1.text.len());
+                    if let Some(link) = link {
+                        footnote::push_link(&mut inl.1, start, link);
+                    }
                 } else if let Some(raw) = src.get(range.clone()) {
                     push_plain_inline_text(b, src, raw, range);
                 }
@@ -592,6 +608,11 @@ fn append_footnotes(
         Vec::new(),
         Vec::new(),
     ));
+    let ends_in_text = if dialect.footnote_links {
+        ordered.iter().map(footnote::FootnoteDef::ends_in_text).collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
     for def in ordered {
         let idx = b.tasks.len();
         b.tasks.push(None);
@@ -615,6 +636,12 @@ fn append_footnotes(
     }
     b.list_slots.pop();
     b.root_start = footer_start;
+    // Add return links last because a later footnote can refer to an earlier one.
+    if dialect.footnote_links
+        && let Some((Container::List { items, item_maps, .. }, _, _)) = b.stack.last_mut()
+    {
+        b.references.link_back(&ends_in_text, items, item_maps);
+    }
     b.pop_container();
     b.cuts.clear();
     b.tail = orig_tail;
@@ -671,9 +698,12 @@ pub(super) fn parse_doc_tail(src: &str, dialect: Dialect) -> (ParsedDoc, Tail, b
         b.cuts.clear();
     }
     let last_para = b.last_root_para.take();
+    // The parser reads provisional cells without the document's footnote definitions.
+    // Keep the original paragraph until the table can preserve its footnote links.
+    let linked = dialect.footnotes && dialect.footnote_links;
     if let Some(range) = last_para
         && let Some((_, root_blocks, root_maps)) = b.stack.first_mut()
-        && matches!(root_blocks.last(), Some(Block::Para(_)))
+        && matches!(root_blocks.last(), Some(Block::Para(i)) if !(linked && footnote::has_link(i)))
         && let Some((t, map)) = pending_table(&src[range.start..], range.start, dialect)
         && let (Some(last_b), Some(last_m)) = (root_blocks.last_mut(), root_maps.last_mut())
     {

@@ -30,6 +30,7 @@ pub struct Dialect {
     pub(super) hide_html_comments: bool,
     pub(super) single_tilde: bool,
     pub(super) commonmark_list_interrupts: bool,
+    pub(super) footnote_links: bool,
 }
 
 impl Default for Dialect {
@@ -55,6 +56,7 @@ impl Dialect {
             hide_html_comments: false,
             single_tilde: false,
             commonmark_list_interrupts: false,
+            footnote_links: false,
         }
     }
 
@@ -143,6 +145,13 @@ impl Dialect {
     /// Off by default. See [`Markdown::commonmark_list_interrupts`].
     pub const fn commonmark_list_interrupts(mut self, on: bool) -> Self {
         self.commonmark_list_interrupts = on;
+        self
+    }
+
+    /// Links footnotes and their references in both directions. Off by default.
+    /// Requires [`Self::footnotes`]. See [`Markdown::footnote_links`].
+    pub const fn footnote_links(mut self, on: bool) -> Self {
+        self.footnote_links = on;
         self
     }
 }
@@ -269,6 +278,26 @@ impl Markdown {
     /// followed by any unreferenced definitions in source order.
     pub fn footnotes(mut self, on: bool) -> Self {
         self.dialect.footnotes = on;
+        self
+    }
+
+    /// Links each footnote number to its definition. Off by default.
+    /// Enable [`Self::footnotes`] to use this option.
+    ///
+    /// Each footnote has one return link per linked reference (`↩`, `↩²`, …). Rune appends
+    /// these links to the last paragraph. If the footnote ends with another kind of block,
+    /// the links get their own paragraph. They have no source range and do not appear in
+    /// search results.
+    ///
+    /// References inside links, image descriptions and formulas do not get links.
+    /// If no image matches, `![^label]` shows an exclamation mark followed by the reference.
+    /// A table header with a linked reference stays in a paragraph until the delimiter row
+    /// is complete.
+    ///
+    /// Use [`FootnoteLink::parse`](super::FootnoteLink::parse) in [`Self::on_link`] to
+    /// identify the destination. The app handles scrolling.
+    pub fn footnote_links(mut self, on: bool) -> Self {
+        self.dialect.footnote_links = on;
         self
     }
 

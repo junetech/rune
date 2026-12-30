@@ -524,6 +524,7 @@ fn packed_memo_digest_changes_for_every_field_and_defers_view_doc_hash() {
     flip("dialect.alerts", |m| m.dialect.alerts = !m.dialect.alerts);
     flip("dialect.details", |m| m.dialect.details = !m.dialect.details);
     flip("dialect.footnotes", |m| m.dialect.footnotes = !m.dialect.footnotes);
+    flip("dialect.footnote_links", |m| m.dialect.footnote_links = !m.dialect.footnote_links);
     flip("dialect.hide_html_comments", |m| m.dialect.hide_html_comments = !m.dialect.hide_html_comments);
     flip("dialect.single_tilde", |m| m.dialect.single_tilde = !m.dialect.single_tilde);
     flip("dialect.commonmark_list_interrupts", |m| {

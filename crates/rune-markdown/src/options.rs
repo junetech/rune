@@ -45,6 +45,10 @@ impl Options {
     /// Enables GFM blockquote alerts (`[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`,
     /// `[!CAUTION]`) independently of bare-URL autolinks.
     pub const ENABLE_ALERTS: Self = Self(1 << 16);
+    /// With [`Self::ENABLE_FOOTNOTES`], parse `![^label]` as an exclamation mark followed by a
+    /// footnote reference if the label has a definition and no image matches.
+    /// [`Self::all`] excludes this option.
+    pub const FOOTNOTES_AFTER_EXCLAMATION: Self = Self(1 << 17);
 
     const ALL_BITS: u32 = Self::ENABLE_TABLES.0
         | Self::ENABLE_FOOTNOTES.0
@@ -61,7 +65,8 @@ impl Options {
     const KNOWN_BITS: u32 = Self::ALL_BITS
         | Self::NO_TABLE_CELL_PADDING.0
         | Self::TABLES_INTERRUPT_PARAGRAPH.0
-        | Self::STRIKETHROUGH_DOUBLE_TILDE.0;
+        | Self::STRIKETHROUGH_DOUBLE_TILDE.0
+        | Self::FOOTNOTES_AFTER_EXCLAMATION.0;
 
     /// Returns an empty set of options (strict CommonMark).
     #[must_use]
@@ -256,5 +261,10 @@ mod tests {
         let all_mods = both | Options::STRIKETHROUGH_DOUBLE_TILDE;
         assert_eq!(Options::from_bits_truncate(all_mods.bits() | (1 << 31)), all_mods);
         assert_eq!(all_mods & !Options::ENABLE_MATH, all_mods);
+        assert!(!Options::all().contains(Options::FOOTNOTES_AFTER_EXCLAMATION));
+        let with_notes = all_mods | Options::FOOTNOTES_AFTER_EXCLAMATION;
+        assert_ne!(with_notes, all_mods);
+        assert_eq!(Options::from_bits_truncate(with_notes.bits() | (1 << 31)), with_notes);
+        assert_eq!(with_notes & !Options::ENABLE_MATH, with_notes);
     }
 }

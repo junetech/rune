@@ -204,6 +204,12 @@ impl Math {
         self.open_display_from.is_some_and(|start| at > start)
     }
 
+    /// Whether source `r` is inside inline math.
+    pub(super) fn covers(&self, r: &Range<usize>) -> bool {
+        let i = self.spans.partition_point(|(m, _)| m.end <= r.start);
+        self.spans.get(i).is_some_and(|(m, _)| m.start <= r.start && r.end <= m.end)
+    }
+
     /// Takes event `ev` at source `r` when it is math's: true when the walk should do nothing
     /// more with it.
     pub(super) fn claim(&mut self, b: &mut Builder, src: &str, parse_src: &str, ev: &Event<'_>, r: &Range<usize>) -> bool {
