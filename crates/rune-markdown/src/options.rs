@@ -49,6 +49,16 @@ impl Options {
     /// footnote reference if the label has a definition and no image matches.
     /// [`Self::all`] excludes this option.
     pub const FOOTNOTES_AFTER_EXCLAMATION: Self = Self(1 << 17);
+    /// Allows a list to start immediately after a blockquote or footnote definition even if
+    /// the first item is empty or its number differs from 1. For example, `> a\n2. b` starts
+    /// a list outside the quote, as in cmark-gfm. By default, `2. b` continues the paragraph
+    /// inside the quote.
+    /// [`Self::all`] excludes this option.
+    pub const LISTS_INTERRUPT_LAZY_CONTINUATION: Self = Self(1 << 18);
+    /// Allows indented code or a standalone HTML tag (HTML block type 7) to end a table
+    /// without a blank line. By default, the parser treats these lines as table rows.
+    /// Requires [`Self::ENABLE_TABLES`]. [`Self::all`] excludes this option.
+    pub const BLOCKS_INTERRUPT_TABLE: Self = Self(1 << 19);
 
     const ALL_BITS: u32 = Self::ENABLE_TABLES.0
         | Self::ENABLE_FOOTNOTES.0
@@ -66,7 +76,9 @@ impl Options {
         | Self::NO_TABLE_CELL_PADDING.0
         | Self::TABLES_INTERRUPT_PARAGRAPH.0
         | Self::STRIKETHROUGH_DOUBLE_TILDE.0
-        | Self::FOOTNOTES_AFTER_EXCLAMATION.0;
+        | Self::FOOTNOTES_AFTER_EXCLAMATION.0
+        | Self::LISTS_INTERRUPT_LAZY_CONTINUATION.0
+        | Self::BLOCKS_INTERRUPT_TABLE.0;
 
     /// Returns an empty set of options (strict CommonMark).
     #[must_use]
@@ -266,5 +278,14 @@ mod tests {
         assert_ne!(with_notes, all_mods);
         assert_eq!(Options::from_bits_truncate(with_notes.bits() | (1 << 31)), with_notes);
         assert_eq!(with_notes & !Options::ENABLE_MATH, with_notes);
+        let mut known = with_notes;
+        for flag in [
+            Options::LISTS_INTERRUPT_LAZY_CONTINUATION,
+            Options::BLOCKS_INTERRUPT_TABLE,
+        ] {
+            assert!(!Options::all().intersects(flag) && !known.intersects(flag));
+            known |= flag;
+            assert_eq!(Options::from_bits_truncate(known.bits() | (1 << 31)), known);
+        }
     }
 }

@@ -215,11 +215,16 @@ fn process_line(bp: &mut BlockParser<'_>, raw: RawLine) {
     let mut all_matched = last_matched + 1 == bp.open.len() - usize::from(tip_is_leaf);
     let mut maybe_lazy = !all_matched && matches!(bp.arena[tip].kind, NodeKind::Paragraph { .. });
     let mut opened_new = false;
+    let any_lazy_list = bp
+        .options
+        .contains(Options::LISTS_INTERRUPT_LAZY_CONTINUATION);
 
     // Phase 2: open new container or leaf blocks while non-blank.
     while !cursor.is_blank(bytes) {
         let in_para = matches!(bp.arena[tip].kind, NodeKind::Paragraph { .. });
-        let in_table = matches!(bp.arena[tip].kind, NodeKind::Table(_));
+        // `BLOCKS_INTERRUPT_TABLE` lets indented code and HTML blocks of type 7 end a table.
+        let in_table = matches!(bp.arena[tip].kind, NodeKind::Table(_))
+            && !bp.options.contains(Options::BLOCKS_INTERRUPT_TABLE);
         let indent = cursor.indent(bytes);
 
         if indent >= 4 {
@@ -393,7 +398,8 @@ fn process_line(bp: &mut BlockParser<'_>, raw: RawLine) {
                 cursor,
                 last_matched,
                 depth,
-                matches!(bp.arena[tip].kind, NodeKind::Paragraph { .. }),
+                matches!(bp.arena[tip].kind, NodeKind::Paragraph { .. })
+                    && (all_matched || !any_lazy_list),
             ) {
                 last_matched = bp.open.len() - 1;
                 all_matched = true;
@@ -684,9 +690,10 @@ fn try_open_list_item(
     };
     let is_list = open_list.is_some();
     let same_list = open_list == Some((marker.ordered, marker.delimiter));
-    // CommonMark §5.2/§5.3 (matching `pulldown-cmark` 0.13): the non-empty / start-at-1
-    // restriction applies whenever interrupting an open paragraph (including across a lazy
-    // container continuation), except at an enclosing list boundary (`is_list`).
+    // To interrupt a paragraph, the first item must have content and an ordered list
+    // must start at 1. This restriction does not apply at a list boundary. With
+    // `LISTS_INTERRUPT_LAZY_CONTINUATION`, a marker outside the paragraph's container
+    // starts a new block, so the caller passes `interrupts = false`.
     if interrupts && !is_list && (marker.rest_blank || (marker.ordered && marker.start != 1)) {
         return None;
     }
