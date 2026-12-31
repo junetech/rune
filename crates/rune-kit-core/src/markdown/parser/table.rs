@@ -113,6 +113,8 @@ fn split_row(line: &str, base_offset: usize) -> Vec<(usize, String)> {
 }
 
 fn inline_of(src: &str, offset: usize, dialect: Dialect) -> (Inline, SpanMap) {
+    // A cell cannot hold a section. This also applies before the delimiter row arrives.
+    let dialect = Dialect { details: false, ..dialect };
     let (blocks, _, _, _, _, maps) = parse_doc_with(src, dialect);
     // An image has a block of its own, so the first block may not be the whole cell.
     let is_split = dialect.html_images && blocks.len() > 1;

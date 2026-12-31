@@ -150,6 +150,7 @@ fn the_numbers_are_those_of_the_view() {
     for src in [
         "> a\n\n<details open>\n\n<details>\n\n</details>\n\n</details>\n\n<details>b".to_owned(),
         format!("{filler}[^x]: <details>c</details>\n\n<details>\n\nb[^x]\n\n</details>\n"),
+        AROUND_TABLES.to_owned(),
     ] {
         let drawn = Rc::new(RefCell::new(Vec::new()));
         let seen = drawn.clone();
@@ -167,11 +168,143 @@ fn the_numbers_are_those_of_the_view() {
     }
 }
 
-/// The view drops a section in a table cell, but the section keeps its number.
+/// Sections before, after and around tables, with unpaired section tags in the cells.
+const AROUND_TABLES: &str = "<details>\n<summary>a</summary>\n\n| b |\n| --- |\n| c </details> |\n| d |\n\ne\n\n</details>\n\n\
+     | f <details> |\n| --- |\n| <summary>g |\n\n<details>h</details>\n\nn[^x]\n\n\
+     [^x]: <details>i\n\n    | j |\n    | --- |\n    | </details> k |\n\n    l</details> m\n";
+
+/// Tags in a cell cannot open, close or renumber surrounding sections.
 #[test]
-fn an_index_is_not_a_position_in_the_list() {
-    let src = "| a |\n| --- |\n| <details>b</details> |\n\n<details>c</details>";
-    assert_eq!(indices(src), [1]);
+fn tags_in_a_table_leave_the_sections_around_it_alone() {
+    check(&[
+        (
+            AROUND_TABLES,
+            &[
+                "0 b0 (a) <details>\n<summary>a</summary>\n\n| b |\n| --- |\n| c </details> |\n| d |\n\ne\n\n</details>",
+                "1 b2 - <details>h</details>",
+                "2 b5/i0/b0 - <details>i\n\n    | j |\n    | --- |\n    | </details> k |\n\n    l</details>",
+            ],
+        ),
+        ("| a |\n| --- |\n| <details>b</details> |\n\n<details>c</details>", &["0 b1 - <details>c</details>"]),
+    ]);
+    let shown = ["a", "b", "c </details>", "d", "e", "f <details>", "<summary>g", "h", "n¹", "i", "j", "</details> k", "l", " m"];
+    assert_eq!(texts(AROUND_TABLES, all()), shown);
+}
+
+/// Clicking a summary after a table reports the index returned by [`details_sections`].
+#[test]
+fn a_press_after_a_table_names_the_section() {
+    const SRC: &str = "| <details> |\n| --- |\n| <summary>a</summary></details> |\n\n<details><summary>b</summary>c</details>\n";
+    type Presses = Vec<(usize, bool)>;
+    fn view(_: &Presses, _: &mut rune::Cx<Presses>) -> El {
+        let toggle = |s: &mut Presses, n, open, _: &mut Tx| s.push((n, open));
+        col().size(400.0, 300.0).child(Markdown::new(SRC).dialect(all()).details(|_, _| false, toggle).build(&Kit::neutral(true)))
+    }
+    let mut rt = rune::Runtime::new(Vec::new(), view, (400.0, 300.0), rune::Env::new(true, 1.0));
+    rt.frame(0.0);
+    let found: Vec<_> = rt.elements().into_iter().filter(|e| e.key.as_deref() == Some("details-summary")).collect();
+    assert_eq!(found.len(), 1);
+    let [x, y, w, h] = found[0].rect;
+    rt.pointer_down(x + w / 2.0, y + h / 2.0);
+    rt.pointer_up(x + w / 2.0, y + h / 2.0);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state, [(indices(SRC)[0], true)]);
+}
+
+fn texts(src: &str, dialect: Dialect) -> Vec<String> {
+    Rendered::new_with(src, dialect).texts().map(str::to_owned).collect()
+}
+
+#[test]
+fn a_table_cell_keeps_its_section_tags_and_text() {
+    // Cell source and expected text with `html_as_text` on and off.
+    for (cell, shown, without_tags) in [
+        ("나 <details>다</details> 라", "나 <details>다</details> 라", "나 다 라"),
+        ("앞 <details open><summary>제목</summary>본문</details> 뒤", "앞 <details open><summary>제목</summary>본문</details> 뒤", "앞 제목본문 뒤"),
+        ("가 </summary> 나", "가 </summary> 나", "가  나"),
+        ("<DETAILS title=\"a > b\">가</Details>", "<DETAILS title=\"a > b\">가</Details>", "가"),
+        ("</details>가<summary>", "</details>가<summary>", "가"),
+        ("**가 <details>나** <br> `</details>`", "가 <details>나 \n </details>", "가 나 \n </details>"),
+        ("가 <!-- <details> -->나 \\<details>", "가 나 <details>", "가 나 <details>"),
+    ] {
+        // In the body, a quote, a list item, a footnote and a section.
+        for (before, mark, after) in [
+            ("", "", ""),
+            ("> 1\n>\n", "> ", ""),
+            ("- 1\n\n", "  ", ""),
+            ("[^x]\n\n[^x]: 1\n\n", "    ", ""),
+            ("<details>\n\n1\n\n", "", "\n</details>\n"),
+        ] {
+            let rows = [format!("| {cell} | 2 |"), "| --- | --- |".into(), format!("| {cell} | 3 |"), "| 4 |".into()];
+            let rows: String = rows.iter().map(|row| format!("{mark}{row}\n")).collect();
+            for src in [format!("{before}{rows}{after}"), format!("{before}{rows}{after}").replace('\n', "\r\n")] {
+                for (dialect, shown) in [(all(), shown), (all().html_as_text(false), without_tags)] {
+                    let found = Rendered::new_with(&src, dialect);
+                    let found_texts: Vec<_> = found.texts().collect();
+                    let first = found_texts.iter().position(|t| *t == shown).unwrap_or_else(|| panic!("{src}\n{found_texts:?}"));
+                    assert_eq!(found_texts[first..first + 5], [shown, "2", shown, "3", "4"], "{src}");
+                    assert_eq!(details_sections(&src, dialect).len(), usize::from(!after.is_empty()), "{src}");
+                    // The body cell must map to its own source line, even if it repeats the header.
+                    let line = src.lines().nth(src[..src.rfind(cell).unwrap()].matches('\n').count()).unwrap();
+                    let ranges = found.source_ranges(&src, first + 2, 0..shown.len());
+                    let from = src.rfind(line).unwrap();
+                    assert!(ranges.iter().all(|r| from <= r.start && r.end <= from + line.len()), "{src}\n{ranges:?}");
+                    if cell == shown {
+                        assert_eq!(ranges.iter().map(|r| &src[r.clone()]).collect::<String>(), cell);
+                    }
+                }
+            }
+        }
+        // The option for sections has no effect on a table.
+        let src = format!("| {cell} | 2 |\n| --- | --- |\n| {cell} |\n");
+        for dialect in [all(), all().html_as_text(false), all().html_images(false), Dialect::new(), Dialect::new().html_as_text(true)] {
+            assert_eq!(parser::parse_doc_with(&src, dialect.details(true)), parser::parse_doc_with(&src, dialect.details(false)), "{src}");
+        }
+    }
+}
+
+/// Before its delimiter row, a header is a paragraph and its tags can open a section. A table
+/// must not replace only the end of that paragraph.
+#[test]
+fn a_header_split_by_a_section_stays_a_paragraph_until_its_delimiter_row() {
+    for (header, parts) in [
+        ("| a <details>b</details> **c** | d |", ["| a", "b", " c | d |"].as_slice()),
+        ("| a </details> b | c |", &["| a", " b | c |"]),
+    ] {
+        for dialect in [all(), Dialect::new().details(true)] {
+            assert_eq!(texts(header, dialect), parts);
+            let blocks = parse_with(&format!("{header}\n| ---"), dialect);
+            assert!(blocks.iter().all(|b| !matches!(b, Block::Table(_))), "{blocks:?}");
+            let whole = parse_with(&format!("{header}\n| --- | --- |"), dialect);
+            assert!(matches!(whole.as_slice(), [Block::Table(_)]), "{whole:?}");
+        }
+    }
+    // These tags do not split a paragraph, so the table appears at once.
+    for header in ["| a <summary> b | c |", "| a </summary> b | c |"] {
+        let whole = parse_with(&format!("{header}\n| --- | --- |"), all());
+        let ([Block::Table(shown)], [Block::Table(whole)]) = (&*parse_with(header, all()), &*whole) else { panic!("{header}") };
+        assert_eq!(shown.head, whole.head);
+        assert_eq!(shown.head[0].text, header[2..header.len() - 6]);
+    }
+}
+
+#[test]
+fn a_growing_table_with_section_tags_reads_like_a_whole_one() {
+    let table = "a\n\n| b <details>c</details> | </summary> |\n| - | - |\n| <details><summary>d | e</details> |\n| f |\n";
+    for src in [table.to_owned() + "\n<details>g</details>\n", table.to_owned() + "<details>\n\n| h |\n| - |\n| </details> |\n\ni"] {
+        for src in [src.clone(), src.replace('\n', "\r\n")] {
+            for dialect in [all(), Dialect::new().details(true)] {
+                for part in (0..=src.len()).filter(|&i| src.is_char_boundary(i)).map(|i| &src[..i]) {
+                    let (blocks, _, _, _, maps) = doc_cached_with_meta(part, dialect).0;
+                    let (want, _, _, _, _, want_maps) = parser::parse_doc_with(part, dialect);
+                    assert_eq!((&*blocks, &*maps), (&want, &want_maps), "{part:?}");
+                    let (blocks, _, _, _, maps) = stream_cached_with_meta(part, dialect).0;
+                    let (want, _, _, _, _, want_maps) = stream::parse_streaming_with(part, dialect);
+                    assert_eq!((&*blocks, &*maps), (&want, &want_maps), "streaming {part:?}");
+                }
+            }
+        }
+    }
 }
 
 #[test]

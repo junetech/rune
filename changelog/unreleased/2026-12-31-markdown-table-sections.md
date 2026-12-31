@@ -1,0 +1,1 @@
+- Rune Kit Markdown preserves the text around `<details>` and `<summary>` tags in table cells. The tags appear literally with `html_as_text(true)` and are hidden otherwise. They no longer open, close or renumber collapsible sections. A header split by a `<details>` tag stays a paragraph until the delimiter row is complete, so its text appears only once.
