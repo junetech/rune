@@ -1,0 +1,1 @@
+- Rune Kit Markdown now passes a `mailto:` URI to `on_link` for email autolinks such as `<name@example.org>`. It percent-encodes characters such as `?` and `%` in the address and leaves explicit `mailto:` links unchanged.

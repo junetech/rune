@@ -174,7 +174,8 @@ impl Markdown {
 
     /// Whether bare `https://…`, `http://…` and `www.…` URLs in plain text are autolinked
     /// (`true` by default).
-    /// This is URL-only: bare email addresses remain text; `<name@example.org>` still links.
+    /// Bare email addresses remain plain text. With either setting, `<name@example.org>`
+    /// links to `mailto:name@example.org`.
     pub fn autolink(mut self, on: bool) -> Self {
         self.dialect.autolink = on;
         self

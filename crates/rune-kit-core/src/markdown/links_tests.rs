@@ -342,3 +342,76 @@ fn link_targets_applies_without_handlers_and_skips_link_style_ring_and_justify_a
     let atom_texts: Vec<&str> = ats.iter().map(|rg| &resolved.text[rg.clone()]).collect();
     assert_eq!(atom_texts, ["allowed"]);
 }
+
+/// The text and the destination of each link in the first paragraph.
+fn links(src: &str) -> Vec<(String, String)> {
+    let dialect = Dialect::new().footnotes(true).footnote_links(true).details(true);
+    let blocks = parse_with(src, dialect);
+    let Some(Block::Para(inl)) = blocks.first() else { panic!("{blocks:?}") };
+    inl.links.iter().map(|(a, b, url)| (inl.text[*a..*b].to_owned(), url.clone())).collect()
+}
+
+#[test]
+fn only_an_email_autolink_gets_a_mailto_scheme() {
+    for (src, text, url) in [
+        ("<foo@bar.example.com>", "foo@bar.example.com", "mailto:foo@bar.example.com"),
+        ("<foo+special@Bar.baz-bar0.com>", "foo+special@Bar.baz-bar0.com", "mailto:foo+special@Bar.baz-bar0.com"),
+        ("**가 <a@example.org>**나", "a@example.org", "mailto:a@example.org"),
+        // These destinations are already URIs or paths.
+        ("<mailto:a%3Fb@example.org>", "mailto:a%3Fb@example.org", "mailto:a%3Fb@example.org"),
+        ("<MAILTO:A@example.org>", "MAILTO:A@example.org", "MAILTO:A@example.org"),
+        ("[가](mailto:a%3Fb@example.org?subject=c%20d)", "가", "mailto:a%3Fb@example.org?subject=c%20d"),
+        ("<https://a@example.org/?b#c>", "https://a@example.org/?b#c", "https://a@example.org/?b#c"),
+        ("[가](a@example.org)", "가", "a@example.org"),
+        ("[가](<a@example.org>)", "가", "a@example.org"),
+        ("[가]\n\n[가]: <a@example.org>", "가", "a@example.org"),
+        ("가[^a]\n\n[^a]: 나", "¹", "#rune-footnote-note:1:1"),
+    ] {
+        assert_eq!(links(src), [(text.to_owned(), url.to_owned())], "{src}");
+    }
+    for src in ["a@example.org", "`<a@example.org>`", "\\<a@example.org>", "<a@example.org >", "<a@-example.org>"] {
+        assert_eq!(links(src), [], "{src}");
+    }
+    // A summary is parsed on its own.
+    let blocks = parse_with("<details><summary><a@example.org></summary></details>", Dialect::new().details(true));
+    let [Block::Quote(section)] = blocks.as_slice() else { panic!("{blocks:?}") };
+    assert!(matches!(section.as_slice(), [Block::Para(i)] if i.links[0].2 == "mailto:a@example.org"), "{section:?}");
+}
+
+/// Decoding the recipient once must recover the exact address between the angle brackets.
+/// Check the source range and the URI that the link handler passes to the runtime.
+#[test]
+fn an_email_autolink_escapes_what_a_uri_would_read_differently() {
+    let decoded = |url: &str| {
+        let mut parts = url.split('%');
+        let first = parts.next().unwrap().to_owned();
+        parts.fold(first, |all, part| all + &char::from(u8::from_str_radix(&part[..2], 16).unwrap()).to_string() + &part[2..])
+    };
+    let special = "!#$%&'*+-/=?^_`{|}~.";
+    let locals = special.chars().map(|c| format!("a{c}b")).chain([special.to_owned(), "a%3Fb".into(), "%25".into(), "%".into()]);
+    for address in locals.map(|local| local + "@Example.org") {
+        let src = format!("<{address}>");
+        let found = links(&src);
+        let [(text, url)] = found.as_slice() else { panic!("{src}: {found:?}") };
+        assert_eq!(*text, address);
+        let recipient = url.strip_prefix("mailto:").unwrap();
+        assert!(!recipient.contains(['?', '#', '&', '=', '/']), "{url}");
+        assert_eq!(decoded(recipient), address);
+        let rendered = Rendered::new_with(&src, Dialect::new());
+        assert_eq!(rendered.source_ranges(&src, 0, 0..text.len()), [1..src.len() - 1]);
+
+        fn view(src: &String, _: &mut Cx<String>) -> El {
+            let open = |_: &mut String, url: &str, tx: &mut Tx| assert_eq!(tx.open_url(url), Ok(()));
+            col().size(480.0, 200.0).child(Markdown::new(src.clone()).on_link_tx(open).render(&MarkdownStyle::neutral(true)))
+        }
+        let mut rt = Runtime::new(src, view, (480.0, 200.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        let (x, y) = rt.find(url).expect("link");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+        // A headless run only records the request.
+        assert_eq!(rt.take_url_requests(), [url.clone()]);
+    }
+    assert_eq!(links("<a%3Fb@example.org>")[0].1, "mailto:a%253Fb@example.org");
+}
