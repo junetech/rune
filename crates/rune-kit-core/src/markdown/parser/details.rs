@@ -1,7 +1,7 @@
 //! Minimal `<details>` / `<summary>` HTML tag scanner for [`super::super::Dialect::details`].
 //!
-//! Only `<details>`, `</details>`, `<summary>`, and `</summary>` are recognised; all other raw
-//! HTML continues to be dropped (or drawn literally when `html_as_text` is also enabled).
+//! Only `<details>`, `</details>`, `<summary>` and `</summary>` affect collapsible sections.
+//! In table cells, these tags follow the same rules as other inline HTML.
 //! A non-empty `<summary>` is parsed as inline Markdown and stored as the first child
 //! (`Block::Para`) of the enclosing `Block::Quote` so search, `Rendered`, source maps,
 //! highlights, selection, and copy treat it as part of the document's text.
@@ -299,7 +299,7 @@ pub(super) fn handle_html(
         match classify_tag(&html[lt + 1..gt]) {
             TagKind::OpenDetails { open_attr } => {
                 finish_summary(b, src, dialect, footnotes);
-                b.flush_inline();
+                split_paragraph(b);
                 if b.depth() + 2 <= MAX_ELEMENT_DEPTH && b.layout_fits(2) {
                     let index = b.next_details;
                     b.next_details += 1;
@@ -331,7 +331,7 @@ pub(super) fn handle_html(
             TagKind::CloseSummary => finish_summary(b, src, dialect, footnotes),
             TagKind::CloseDetails => {
                 finish_summary(b, src, dialect, footnotes);
-                b.flush_inline();
+                split_paragraph(b);
                 if let Some((Container::Quote(QuoteMeta::Details(d)), _, _)) = b.stack.last_mut() {
                     d.source.end = tag_source(lt..gt + 1).end;
                     b.pop_container();
@@ -350,6 +350,13 @@ pub(super) fn handle_html(
         pos = gt + 1;
     }
     true
+}
+
+/// A provisional table would replace only the last part of a split paragraph and repeat
+/// the earlier parts. Wait for the delimiter row before treating it as a table.
+fn split_paragraph(b: &mut Builder) {
+    b.flush_inline();
+    b.last_root_para = None;
 }
 
 fn push_html_slice(

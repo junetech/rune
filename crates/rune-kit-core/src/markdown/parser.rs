@@ -438,7 +438,8 @@ impl<'a> Walk<'a> {
                     push_plain_inline_text(b, src, t, range);
                 }
             }
-            Event::InlineHtml(ref t) if dialect.details && b.code.is_none() && details::handle_html(b, src, t, &range, true, dialect, footnotes) => {}
+            // Section tags inside a cell follow the inline HTML rules below.
+            Event::InlineHtml(ref t) if dialect.details && b.code.is_none() && b.table().is_none() && details::handle_html(b, src, t, &range, true, dialect, footnotes) => {}
             Event::InlineHtml(ref t) if dialect.html_breaks && b.code.is_none() && is_html_break(t) => {
                 let range = match b.past_active(&range) {
                     None => return,
