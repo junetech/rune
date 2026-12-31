@@ -107,7 +107,8 @@ pub enum LinkType {
     ShortcutUnknown,
     /// URI autolink (`<https://...>`) or GFM bare-URL autolink.
     Autolink,
-    /// Email autolink (`<user@example.com>`).
+    /// Email autolink (`<user@example.com>`). The destination is the address as written, without
+    /// a `mailto:` scheme.
     Email,
 }
 

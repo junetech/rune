@@ -1,5 +1,7 @@
 //! Open and close document containers and inline spans during the event walk.
 
+use rune_markdown::LinkType;
+
 use super::super::*;
 use super::builder::{
     Builder, Container, Fence, InlineKind, ListSlot, MAX_ELEMENT_DEPTH, MAX_FLATTENED_TAIL_ITEMS,
@@ -156,12 +158,13 @@ pub(super) fn start(
         Tag::Emphasis => open(b, Style::Em, None),
         Tag::Strikethrough if b.active.is_some_and(|(_, at, end)| (at..end).contains(&range.start)) => b.skip_strike_end = true,
         Tag::Strikethrough => open(b, Style::Strike, None),
-        Tag::Link { dest_url, .. } => {
-            let dest = dest_url.into_owned();
-            let dest = if dialect.footnotes && dialect.footnote_links {
-                super::footnote::written_address(dest)
+        Tag::Link { link_type, dest_url, .. } => {
+            let dest = if link_type == LinkType::Email {
+                mail_address(&dest_url)
+            } else if dialect.footnotes && dialect.footnote_links {
+                super::footnote::written_address(dest_url.into_owned())
             } else {
-                dest
+                dest_url.into_owned()
             };
             open(b, Style::Link, Some(dest));
         }
@@ -254,6 +257,20 @@ pub(super) fn end(
         }
         _ => {}
     }
+}
+
+/// The `mailto:` URI for the address in an email autolink. An address can contain characters
+/// that have another meaning in a URI, such as `?` and `%`. RFC 6068 requires escapes for them.
+fn mail_address(address: &str) -> String {
+    let mut out = String::from("mailto:");
+    for b in address.bytes() {
+        if b.is_ascii_alphanumeric() || b"!$'*+-._~@".contains(&b) {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 /// Whether a fenced code block's source (from its opening fence) has its closing fence.
