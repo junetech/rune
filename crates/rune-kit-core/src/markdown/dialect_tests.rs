@@ -326,12 +326,69 @@ fn only_a_list_from_one_interrupts_a_paragraph() {
     );
 }
 
+#[test]
+fn a_list_after_a_quote_or_a_footnote_starts_at_any_number() {
+    let cases = [
+        ("> a\n2. b\n3. c", "quote(a) / 2(b; c)"),
+        ("> a\nb\n2. c", "quote(a b) / 2(c)"),
+        ("> - a\n2. b", "quote(list(a)) / 2(b)"),
+        ("- > a\n  2. b", "list(quote(a) / 2(b))"),
+        ("> a\n-\nb", "quote(a) / list() / b"),
+        ("a[^x]\n\n[^x]: b\n2. c", "a¹ / 2(c) / --- / 1(b)"),
+        ("a[^x]\n\n[^x]: b\n[^x]: d\n2. c", "a¹ / 2(c) / --- / 1(b)"),
+        // The quote marker or indentation keeps these lines in the same paragraph.
+        ("> a\n> 2. b", "quote(a 2. b)"),
+        ("> a\n    2. b", "quote(a 2. b)"),
+        ("- > a\n  > 2. b", "list(quote(a 2. b))"),
+        ("a[^x]\n\n[^x]: b\n    2. c", "a¹ / --- / 1(b 2. c)"),
+    ];
+    check(base().commonmark_list_interrupts(true), &cases);
+    // By default, Rune starts the list inside the blockquote.
+    check(base(), &[("> a\n2. b\n3. c", "quote(a / 2(b; c))")]);
+}
+
+#[test]
+fn a_table_ends_where_the_next_block_starts() {
+    let table = "| a |\n| --- |\n| b |\n";
+    let after = |rest: &str| format!("{table}{rest}");
+    let quoted = |rest: &str| format!("{}{rest}", table.replace("| a", "> | a").replace("\n| ", "\n> | "));
+    let nested = |rest: &str| format!("- {}{rest}", table.replace("\n| ", "\n  | "));
+    let cases = [
+        (after("<img src=c.png alt=d>"), "table(a; b) / <img src=c.png alt=d>"),
+        (after("</span>\nc\n\nd"), "table(a; b) / </span>\nc / d"),
+        (after("    c"), "table(a; b) / code(c)"),
+        (after("\tc\nd"), "table(a; b) / code(c) / d"),
+        (after("    | c |"), "table(a; b) / code(| c |)"),
+        ("| a |\n| --- |\n    c".to_owned(), "table(a) / code(c)"),
+        (quoted(">     c"), "quote(table(a; b) / code(c))"),
+        (quoted("> <img src=c.png>"), "quote(table(a; b) / <img src=c.png>)"),
+        (quoted("    c"), "quote(table(a; b)) / code(c)"),
+        (nested("      c"), "list(table(a; b) / code(c))"),
+        (nested("  <img src=c.png>"), "list(table(a; b) / <img src=c.png>)"),
+        // These lines are still rows.
+        (after("c"), "table(a; b; c)"),
+        (after("   c"), "table(a; b; c)"),
+        (after("||\n| c |"), "table(a; b; ; c)"),
+        (after("| <img src=c.png alt=d> |"), "table(a; b; <img src=c.png alt=d>)"),
+        (after("<img src=c.png alt=d> |"), "table(a; b; <img src=c.png alt=d>)"),
+        (after("<b>c</b>"), "table(a; b; <b>c</b>)"),
+        (quoted("> c"), "quote(table(a; b; c))"),
+        (nested("  c"), "list(table(a; b; c))"),
+    ];
+    for (src, want) in &cases {
+        for d in [base(), base().commonmark_list_interrupts(true)] {
+            check(d, &[(src, want)]);
+        }
+    }
+}
+
 /// Documents in which every switch matters, next to syntax that the switches must leave alone.
 fn documents() -> Vec<String> {
     let mixed = "가 ~나~ <!-- 다 --> 라\n14. 마\n\n- a ~~b~~\n<!-- c\nd -->\n- e\n  2. f\n\n> <!-- g -->\nh `~i~ <!-- j -->`\n\n<div>\nk<!-- l --> m\n</div>\n\n1. n\n2. o <!-- p -->\n   3. q\n";
     let table = "| ~a~ | b |\n| --- | --- |\n| <!-- c --> | d |\n| e | f<!--\n<!-- g -->\nh\n7. i";
     let section = "<details>\n<summary>~a~<!-- b --></summary>\n<!-- c -->\n\nd\n4. e\n\n</details>\n\nf[^x]\n\n[^x]: g\n<!-- -->\n    h\n\n- [~] ~~i~~ 1~2 ~j~\n- [~] <!-- k --> **l~m** n~";
-    [mixed, table, section].iter().flat_map(|d| [d.to_string(), d.replace('\n', "\r\n")]).collect()
+    let edges = "> ~a~\n2. b<!-- c -->\n\n> | d |\n> | - |\n> | e |\n    f\n\n| g |\n| - |\n| h |\n<img src=i alt=j>\n\n| k |\n| - |\n    l\n\nm[^x]\n\n[^x]: n\n3. o";
+    [mixed, table, section, edges].iter().flat_map(|d| [d.to_string(), d.replace('\n', "\r\n")]).collect()
 }
 
 fn prefixes(doc: &str) -> impl DoubleEndedIterator<Item = &str> {

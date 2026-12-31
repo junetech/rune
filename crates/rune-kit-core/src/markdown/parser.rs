@@ -46,7 +46,7 @@ pub(super) fn parser_ext(src: &str, opts: Options) -> Parser<'_> {
     // wide tables while preserving interior empty cells.
     Parser::new_ext_with_max_block_depth(
         src,
-        opts | Options::NO_TABLE_CELL_PADDING | Options::TABLES_INTERRUPT_PARAGRAPH,
+        opts | Options::NO_TABLE_CELL_PADDING | Options::TABLES_INTERRUPT_PARAGRAPH | Options::BLOCKS_INTERRUPT_TABLE,
         PARSER_MAX_BLOCK_DEPTH,
     )
 }
@@ -68,6 +68,7 @@ pub(super) fn options(dialect: Dialect) -> Options {
     let mut opts = strikethrough(dialect) | Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS;
     if dialect.alerts { opts |= Options::ENABLE_ALERTS; }
     if dialect.footnotes { opts |= footnotes(dialect); }
+    if dialect.commonmark_list_interrupts { opts |= Options::LISTS_INTERRUPT_LAZY_CONTINUATION; }
     opts
 }
 
