@@ -233,6 +233,9 @@ impl Markdown {
     /// always-open, non-pressable sections without a handler, set `Dialect::new().details(true)`.
     /// While [`Self::streaming`] is `true`, an unclosed `<details>` stays visible.
     ///
+    /// In a table cell, `<details>` and `<summary>` behave like other inline HTML.
+    /// [`Self::html_as_text`] controls whether the tags appear. The cell keeps its text either way.
+    ///
     /// Use [`details_sections`](super::details_sections) to find the block for a given `index`.
     pub fn details<S: 'static>(
         mut self,

@@ -255,7 +255,7 @@ fn html_blocks_draw_as_multiline_paragraphs_and_preserve_code_and_autolinks() {
         auto_inl.links,
         vec![
             (6, 25, "https://example.com".into()),
-            (29, 45, "user@example.org".into()),
+            (29, 45, "mailto:user@example.org".into()),
         ],
     );
 
