@@ -27,19 +27,27 @@ use super::super::*;
 use super::builder::{Builder, Fence};
 use super::task_box::mask_boxes;
 use super::{SpanMap, Tail};
-use display::mask_display_blocks;
+use display::{find_display_blocks, mask};
 
 /// One display equation claimed from the event walk.
 struct DisplayBlock {
     /// For a masked multi-line equation, the opener token range replaced with `a`s; for a
     /// single-line `$$…$$` paragraph, the paragraph's source range.
     opener: Range<usize>,
-    /// True when produced by [`mask_display_blocks`] (may arrive as a `Paragraph` or a tight list
-    /// item's `Text`).
+    /// True when produced by [`find_display_blocks`] (may arrive as a `Paragraph`, a tight list
+    /// item's `Text`, or a line of `Html`).
     masked: bool,
     /// Source ranges of each TeX body line in the original source.
     lines: Vec<Range<usize>>,
+    /// The source ranges that [`mask`] replaces with spaces.
+    blanks: Vec<Range<usize>>,
+    /// Where the line after the equation starts.
+    end: usize,
 }
+
+/// Restoring one equation can hide the next. After this many attempts, leave the source
+/// unchanged from the first remaining hidden equation onward.
+const MAX_READS: usize = 4;
 
 /// The math found in a document, and the walk's place in it.
 #[derive(Default)]
@@ -53,19 +61,36 @@ pub(super) struct Math {
     /// Start of an unclosed multi-line display equation open at EOF, so incremental parsing keeps
     /// its cut at the opener line until the closing delimiter (or a blank line) arrives.
     open_display_from: Option<usize>,
+    /// Byte offsets of HTML blocks that start immediately after a multiline equation.
+    html_after: Vec<usize>,
 }
 
 impl Math {
-    /// Prepares `src` for parsing: masks any closed multi-line display equations (preserving all
-    /// byte offsets) and `[~]` boxes ([`mask_boxes`]), and finds all display and inline math ranges.
-    pub(super) fn prepare<'a>(src: &'a str, opts: Options, allow_suffix: bool) -> (Cow<'a, str>, Math) {
-        if !super::super::renderers::may_have_inline_math(src) {
-            return (mask_boxes(Cow::Borrowed(src), opts), Math::default());
-        }
-        let (parse_src, mut blocks, open_display_from) = mask_display_blocks(src, opts);
-        let parse_src = mask_boxes(parse_src, opts);
+    /// Collects text runs and single-line equations and identifies masked equations
+    /// whose opening delimiters no longer produce a usable event.
+    fn read(parse_src: &str, opts: Options, masked: &[DisplayBlock]) -> Found {
         let (mut found, mut code) = (Found::default(), 0usize);
-        for (ev, r) in super::parser_ext(&parse_src, opts).into_offset_iter() {
+        let mut masked = masked.iter().peekable();
+        let (mut masked_end, mut html_end) = (None, 0);
+        for (ev, r) in super::parser_ext(parse_src, opts).into_offset_iter() {
+            match ev {
+                Event::Start(Tag::HtmlBlock) => {
+                    html_end = r.end;
+                    let line_start = display::line_start_of(parse_src, r.start);
+                    found.html_after.extend(masked_end.filter(|end| *end == line_start));
+                }
+                Event::Text(_) | Event::Html(_) if code == 0 => {
+                    while let Some(m) = masked.next_if(|m| m.opener.start < r.end) {
+                        // A masked body is blank, so its opener ends an HTML block of type 6 or 7.
+                        let ends_html = matches!(ev, Event::Html(_)) && r.start <= m.opener.start && html_end <= r.end;
+                        if m.opener != r && !ends_html {
+                            found.hidden.push(m.opener.start);
+                        }
+                        masked_end = Some(m.end);
+                    }
+                }
+                _ => {}
+            }
             let inline = match &ev {
                 Event::Start(Tag::CodeBlock(_)) => {
                     code += 1;
@@ -127,9 +152,10 @@ impl Math {
                 Event::End(TagEnd::Paragraph) => {
                     found.end_run();
                     if let Some(events) = found.para.take()
-                        && let Some(lines) = block_lines(&parse_src, &events)
+                        && let Some(lines) = block_lines(parse_src, &events)
                     {
-                        found.blocks.push(DisplayBlock { opener: r, masked: false, lines });
+                        let (end, blanks) = (r.end, Vec::new());
+                        found.blocks.push(DisplayBlock { opener: r, masked: false, lines, blanks, end });
                     }
                     continue;
                 }
@@ -159,7 +185,29 @@ impl Math {
             }
         }
         found.end_run();
-        let Found { runs, opaque, links, self_refs, emph, blocks: single_blocks, .. } = found;
+        found.hidden.extend(masked.map(|m| m.opener.start));
+        found
+    }
+
+    /// Prepares `src` for parsing: masks any closed multi-line display equations (preserving all
+    /// byte offsets) and `[~]` boxes ([`mask_boxes`]), and finds all display and inline math ranges.
+    pub(super) fn prepare<'a>(src: &'a str, opts: Options, allow_suffix: bool) -> (Cow<'a, str>, Math) {
+        if !super::super::renderers::may_have_inline_math(src) {
+            return (mask_boxes(Cow::Borrowed(src), opts), Math::default());
+        }
+        let (mut blocks, open_display_from) = find_display_blocks(src, opts);
+        let mut reads = 0;
+        let (parse_src, found) = loop {
+            let parse_src = mask_boxes(mask(src, &blocks), opts);
+            let found = Self::read(&parse_src, opts, &blocks);
+            let Some(&first) = found.hidden.first() else { break (parse_src, found) };
+            // Masking a list marker such as `- ` in `- x` can turn a later equation into
+            // indented code. Restore its source and parse again, keeping earlier equations.
+            reads += 1;
+            let is_shown = |start| reads < MAX_READS && found.hidden.binary_search(&start).is_err();
+            blocks.retain(|b| b.opener.start < first || is_shown(b.opener.start));
+        };
+        let Found { runs, opaque, links, self_refs, emph, blocks: single_blocks, html_after, .. } = found;
         let mut spans = Vec::new();
         for run in runs {
             if !single_blocks.iter().any(|b| b.opener.start <= run.start && run.end <= b.opener.end) {
@@ -195,13 +243,14 @@ impl Math {
             parse_src
         };
         let spans = spans.into_iter().map(|m| (m, false)).collect();
-        (parse_src, Math { spans, blocks, block: None, open_display_from })
+        (parse_src, Math { spans, blocks, block: None, open_display_from, html_after })
     }
 
     /// Whether an incremental parse cut at `at` should be suppressed because an unclosed display
-    /// equation opened earlier is still waiting for its closer at EOF.
+    /// equation opened earlier is still waiting for its closer at EOF, or because an HTML block
+    /// there would hide a later equation from a parse that starts at `at`.
     pub(super) fn holds_cut(&self, at: usize) -> bool {
-        self.open_display_from.is_some_and(|start| at > start)
+        self.open_display_from.is_some_and(|start| at > start) || self.html_after.contains(&at)
     }
 
     /// Whether source `r` is inside inline math.
@@ -237,8 +286,11 @@ impl Math {
             self.block = Some(self.blocks.swap_remove(i).lines);
             return true;
         }
-        if matches!(ev, Event::Text(_))
-            && let Some(i) = self.blocks.iter().position(|blk| blk.masked && blk.opener == *r)
+        // A line of an HTML block also holds the spaces around the opener and the line break.
+        if let Event::Text(t) | Event::Html(t) = ev
+            && matches!(t.trim(), "a" | "aa")
+            && let Some(i) =
+                self.blocks.iter().position(|blk| blk.masked && r.start <= blk.opener.start && blk.opener.end <= r.end)
         {
             b.flush_inline();
             if b.stack.len() == 1 {
@@ -331,6 +383,10 @@ struct Found {
     /// The paragraph being read: each event's range and whether it breaks a line.
     para: Option<Vec<(bool, Range<usize>)>>,
     blocks: Vec<DisplayBlock>,
+    /// Byte offsets of HTML blocks that start immediately after a masked equation.
+    html_after: Vec<usize>,
+    /// Byte offsets of masked openers that the parser can no longer render as equations.
+    hidden: Vec<usize>,
 }
 
 impl Found {
