@@ -346,6 +346,10 @@ impl Markdown {
     /// With this option on, `Total\n14. more` stays in one paragraph. In `Total\n1. more`,
     /// the second line starts a list. Lists after a blank line can start at any number.
     /// This rule does not affect later items in the same list.
+    ///
+    /// A list can start at any number immediately after a blockquote or footnote definition,
+    /// as in cmark-gfm. For example, `> Total\n14. more` starts a list outside the blockquote.
+    /// By default, Rune puts the list inside the blockquote.
     pub fn commonmark_list_interrupts(mut self, on: bool) -> Self {
         self.dialect.commonmark_list_interrupts = on;
         self
